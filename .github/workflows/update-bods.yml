@@ -1,9 +1,9 @@
 name: Build & Deploy UKBus BODS Data
 
 on:
-  workflow_dispatch:       # 容許你喺手機隨時手動撳「Run workflow」即時更新
+  workflow_dispatch:
   schedule:
-    - cron: '30 3 * * 1'   # 每星期一凌晨 03:30 UTC 自動免費同步最新英國時間表
+    - cron: '30 3 * * 1'
 
 permissions:
   contents: read
@@ -29,10 +29,8 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Prepare site & download BODS GTFS + build Prefix Index
+      - name: Build UKBus BODS Data
         env:
-          # 先用 north_west 試跑（包晒 Bolton + 大曼徹斯特，30 秒完成）
-          # 試完 OK 後改做 "all" 即可覆蓋全英國！
           BODS_FEED: "north_west"
         run: |
           mkdir -p _site
