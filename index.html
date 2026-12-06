@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="UKBus" />
-  <meta id="meta-theme-color" name="theme-color" content="#f4f6fc" />
+  <meta id="meta-theme-color" name="theme-color" content="#f3f5fc" />
   <title>UKBus — 英國全境巴士實時預報 | UK Bus Live</title>
 
   <!-- Fonts: Inter + Noto Sans TC for crisp Bilingual HK/UK Typography -->
@@ -44,30 +44,30 @@
       --key-h: 52px;
 
       /* Full-Surface Theme Tokens (Dynamically updated by JS for Light/Dark x 7 Presets) */
-      --surface-page: #f4f6fc;
+      --surface-page: #f3f5fc;
       --surface-card: #ffffff;
-      --surface-card-hover: #eef2fb;
+      --surface-card-hover: #eaf0fb;
       --surface-elevated: #ffffff;
-      --surface-muted: #e8edf8;
-      --surface-muted-hover: #dce4f4;
-      --surface-border: rgba(99, 115, 165, 0.18);
-      --surface-header: rgba(244, 246, 252, 0.84);
+      --surface-muted: #e6ebf7;
+      --surface-muted-hover: #d9e1f4;
+      --surface-border: rgba(79, 95, 145, 0.16);
+      --surface-header: rgba(243, 245, 252, 0.84);
       --surface-nav: rgba(255, 255, 255, 0.90);
-      --surface-numpad: #eaeff9;
+      --surface-numpad: #e9eef9;
       --surface-key: #ffffff;
-      --surface-key-action: #dbe3f4;
-      --surface-glass: rgba(255, 255, 255, 0.78);
-      --surface-glass-border: rgba(255, 255, 255, 0.62);
-      --surface-scrim-rgb: 244, 246, 252;
+      --surface-key-action: #dae2f4;
+      --surface-glass: rgba(247, 249, 255, 0.80);
+      --surface-glass-border: rgba(255, 255, 255, 0.65);
+      --surface-scrim-rgb: 243, 245, 252;
 
       --accent: #4f46e5;
       --accent-hover: #3730a3;
       --accent-fg: #ffffff;
       --accent-text: #4338ca;
-      --accent-soft: rgba(79, 70, 229, 0.12);
-      --accent-border: rgba(79, 70, 229, 0.36);
+      --accent-soft: rgba(79, 70, 229, 0.11);
+      --accent-border: rgba(79, 70, 229, 0.34);
       --accent-ring: rgba(79, 70, 229, 0.56);
-      --accent-shadow: rgba(79, 70, 229, 0.26);
+      --accent-shadow: rgba(79, 70, 229, 0.25);
     }
 
     @media (max-height: 740px) {
@@ -306,7 +306,7 @@
 
     /* Custom Glass Tooltip for Leaflet */
     .glass-tooltip.leaflet-tooltip {
-      background: rgba(15, 23, 42, 0.9);
+      background: rgba(15, 23, 42, 0.92);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.2);
@@ -318,7 +318,7 @@
       font-weight: 600;
     }
     .glass-tooltip.leaflet-tooltip-top:before {
-      border-top-color: rgba(15, 23, 42, 0.9);
+      border-top-color: rgba(15, 23, 42, 0.92);
     }
   </style>
 </head>
@@ -386,7 +386,12 @@
       <header id="main-top-bar" class="liquid-glass-header shrink-0 px-4 pb-2.5 border-b flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="accent-bg flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold shadow-sm transition-colors">UK</span>
-          <span id="main-header-title" class="text-base font-extrabold tracking-tight truncate text-slate-900 dark:text-white">UKBus 英國巴士</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span id="main-header-title" class="text-base font-extrabold tracking-tight truncate text-slate-900 dark:text-white">UKBus 英國巴士</span>
+              <span id="header-bods-badge" class="hidden px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold tracking-wide shrink-0">BODS</span>
+            </div>
+          </div>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
@@ -477,6 +482,17 @@
   <!-- ==================== APPLICATION LOGIC ==================== -->
   <script>
     /**
+     * 0. LIVE BODS & CLOUDFLARE WORKER ENDPOINTS
+     */
+    const BODS_CONFIG = {
+      dataBaseUrl: './data',                                      // Static BODS JSONs built by GitHub Actions
+      liveWorkerUrl: 'https://ukbus-live.waishing2702.workers.dev', // Cloudflare Worker SIRI-VM Live GPS Proxy
+      maxVehicleAgeMs: 15 * 60 * 1000,                            // Ghost bus filter: ignore GPS signals older than 15 mins
+      livePollIntervalMs: 15000,                                  // Poll live buses every 15s while viewing a route
+      maxRenderedRoutes: 80                                       // Keep DOM ultra-fast across 15,000+ UK routes
+    };
+
+    /**
      * 1. STRICT PAGE ZOOM GUARD (Blocks Pinch & Gesture Zoom on UI, Preserves Map Zoom)
      */
     (function initZoomGuard() {
@@ -513,9 +529,9 @@
           short_name: 'UKBus',
           start_url: '.',
           display: 'standalone',
-          background_color: '#0b1021',
+          background_color: '#0b1020',
           theme_color: '#4f46e5',
-          description: 'All-UK bus routes with HK-style split map and live countdown ETA.'
+          description: 'All-UK bus routes with HK-style split map and live BODS GPS countdown ETA.'
         };
         const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
         const link = document.createElement('link');
@@ -541,18 +557,20 @@
         search_mode_place: '地點/站名',
         route_input_placeholder: '用下方鍵盤輸入（如 534、575、125）',
         place_input_placeholder: '輸入地點、車站或公司（如 Bolton、Hospital）',
-        region_all: '全英',
+        region_all: '全區',
         region_bolton: 'Bolton',
         region_manchester: '大曼徹斯特',
         region_london: '倫敦',
         region_west_midlands: '西密德蘭',
         region_edinburgh: '愛丁堡',
         region_bristol: '布里斯托',
+        region_other_uk: '其他英國地區',
         towards: '往',
         via: '經',
         flip_dir: '來回反轉',
         stops_count: '個車站',
         live_badge: '實時',
+        live_gps_badge: '實時 GPS',
         sched_badge: '預定',
         due: '即將到達',
         min_unit: '分鐘',
@@ -582,6 +600,21 @@
         osm_only_title: 'OpenStreetMap 標準開源圖磚',
         osm_only_desc: '100% 開源免費，無需任何 API Key 或註冊帳號',
         osm_dark_filter_label: '深色模式自動套用夜間地圖濾鏡',
+        bods_status_label: '英國官方數據連線狀態 (BODS)',
+        bods_mode_live: '已連線真實 BODS 資料庫',
+        bods_mode_fallback: '離線示範模式（部署上 GitHub Pages 後自動切換）',
+        bods_routes_indexed: '已建立 Numpad 前綴索引路線',
+        bods_worker_label: '實時 GPS 中轉站',
+        bods_ghost_filter_desc: '自動過濾超過 15 分鐘無更新嘅過期車位',
+        live_buses_on_route: '架實時巴士行駛中',
+        live_buses_none: '暫無實時車位（可能收車中）',
+        live_buses_loading: '搜尋實時車位中...',
+        bus_updated_sec: '秒前更新',
+        bus_updated_min: '分鐘前更新',
+        loading_route: '載入路線資料中...',
+        loading_nearby: '載入附近車站中...',
+        route_load_error: '無法載入該路線資料，請稍後再試',
+        routes_truncated_hint: '僅顯示前 {shown} 條（共 {total} 條），請用下方鍵盤輸入號碼快速篩選',
         pwa_btn: '加入主畫面安裝教學 (iOS Liquid Glass 支援)',
         pwa_modal_title: '加入主畫面（App 模式）',
         pwa_modal_desc: '本網頁支援 PWA 全螢幕模式，並已針對 iOS Liquid Glass 頂部狀態欄、動態島及底部 Home Bar 做好安全區適配。',
@@ -611,8 +644,8 @@
         short_working: '短途往',
         collision_tip: '多區同號',
         tfl_live_tag: 'TfL 實時連線',
-        refresh_eta: '更新班次',
-        data_notice: '純 OpenStreetMap 開源零帳號架構（免 API Key）；已內置前綴索引引擎，準備好日後無縫接入全英 BODS 數據。'
+        refresh_eta: '更新實時',
+        data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 免費數據 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
         app_title: 'UKBus Live',
@@ -624,18 +657,20 @@
         search_mode_place: 'Place / Stop',
         route_input_placeholder: 'Tap keypad below (e.g. 534, 575, 125)',
         place_input_placeholder: 'Search place, stop or operator (e.g. Bolton)',
-        region_all: 'All UK',
+        region_all: 'All Areas',
         region_bolton: 'Bolton',
         region_manchester: 'Greater Manchester',
         region_london: 'London',
         region_west_midlands: 'West Midlands',
         region_edinburgh: 'Edinburgh',
         region_bristol: 'Bristol',
+        region_other_uk: 'Other UK',
         towards: 'Towards',
         via: 'via',
         flip_dir: 'Reverse',
         stops_count: 'stops',
         live_badge: 'Live',
+        live_gps_badge: 'Live GPS',
         sched_badge: 'Sched',
         due: 'Due',
         min_unit: 'min',
@@ -665,6 +700,21 @@
         osm_only_title: 'OpenStreetMap Community Tiles',
         osm_only_desc: '100% open-source & keyless — no third-party account needed',
         osm_dark_filter_label: 'Auto night-mode map filter in Dark Theme',
+        bods_status_label: 'UK Official Data Connection (BODS)',
+        bods_mode_live: 'Connected to Live BODS Dataset',
+        bods_mode_fallback: 'Demo Fallback Mode (auto-switches on GitHub Pages)',
+        bods_routes_indexed: 'Numpad Prefix-Indexed Routes',
+        bods_worker_label: 'Live GPS Proxy',
+        bods_ghost_filter_desc: 'Auto-filters stale ghost buses older than 15 mins',
+        live_buses_on_route: 'live bus(es) active',
+        live_buses_none: 'No active GPS buses right now',
+        live_buses_loading: 'Fetching live GPS...',
+        bus_updated_sec: 's ago',
+        bus_updated_min: 'm ago',
+        loading_route: 'Loading route stops...',
+        loading_nearby: 'Loading nearby stops...',
+        route_load_error: 'Unable to load route data. Please try again.',
+        routes_truncated_hint: 'Showing first {shown} of {total} routes — use keypad below to filter',
         pwa_btn: 'Add to Home Screen Guide (iOS Liquid Glass Ready)',
         pwa_modal_title: 'Add to Home Screen (PWA)',
         pwa_modal_desc: 'Install as a standalone web app with full iOS Liquid Glass safe-area & Home Bar cushion support.',
@@ -694,8 +744,8 @@
         short_working: 'Short to',
         collision_tip: 'Multi-region',
         tfl_live_tag: 'TfL Live API',
-        refresh_eta: 'Refresh',
-        data_notice: 'Pure OpenStreetMap keyless architecture with Trie prefix-index engine ready for future UK-wide BODS data.'
+        refresh_eta: 'Refresh Live',
+        data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS open timetable + Cloudflare Worker real-time SIRI-VM GPS.'
       }
     };
 
@@ -707,378 +757,182 @@
         id: 'indigo',
         nameKey: 'palette_indigo',
         light: {
-          page: '#f3f5fc',
-          card: '#ffffff',
-          cardHover: '#eaf0fb',
-          elevated: '#ffffff',
-          muted: '#e6ebf7',
-          mutedHover: '#d9e1f4',
-          border: 'rgba(79, 95, 145, 0.16)',
-          header: 'rgba(243, 245, 252, 0.84)',
-          nav: 'rgba(255, 255, 255, 0.90)',
-          numpad: '#e9eef9',
-          key: '#ffffff',
-          keyAction: '#dae2f4',
-          glass: 'rgba(247, 249, 255, 0.80)',
-          glassBorder: 'rgba(255, 255, 255, 0.65)',
+          page: '#f3f5fc', card: '#ffffff', cardHover: '#eaf0fb', elevated: '#ffffff',
+          muted: '#e6ebf7', mutedHover: '#d9e1f4', border: 'rgba(79, 95, 145, 0.16)',
+          header: 'rgba(243, 245, 252, 0.84)', nav: 'rgba(255, 255, 255, 0.90)',
+          numpad: '#e9eef9', key: '#ffffff', keyAction: '#dae2f4',
+          glass: 'rgba(247, 249, 255, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
           scrimRgb: '243, 245, 252',
-          accent: '#4f46e5',
-          accentHover: '#3730a3',
-          accentFg: '#ffffff',
-          accentText: '#4338ca',
-          accentSoft: 'rgba(79, 70, 229, 0.11)',
-          accentBorder: 'rgba(79, 70, 229, 0.34)',
-          accentRing: 'rgba(79, 70, 229, 0.56)',
-          accentShadow: 'rgba(79, 70, 229, 0.25)'
+          accent: '#4f46e5', accentHover: '#3730a3', accentFg: '#ffffff', accentText: '#4338ca',
+          accentSoft: 'rgba(79, 70, 229, 0.11)', accentBorder: 'rgba(79, 70, 229, 0.34)',
+          accentRing: 'rgba(79, 70, 229, 0.56)', accentShadow: 'rgba(79, 70, 229, 0.25)'
         },
         dark: {
-          page: '#0b1020',
-          card: '#131b32',
-          cardHover: '#1a2544',
-          elevated: '#1b2645',
-          muted: '#17203a',
-          mutedHover: '#212d4f',
-          border: 'rgba(148, 163, 214, 0.15)',
-          header: 'rgba(11, 16, 32, 0.84)',
-          nav: 'rgba(15, 22, 42, 0.92)',
-          numpad: '#090e1c',
-          key: '#192340',
-          keyAction: '#233054',
-          glass: 'rgba(15, 23, 46, 0.78)',
-          glassBorder: 'rgba(165, 180, 252, 0.16)',
+          page: '#0b1020', card: '#131b32', cardHover: '#1a2544', elevated: '#1b2645',
+          muted: '#17203a', mutedHover: '#212d4f', border: 'rgba(148, 163, 214, 0.15)',
+          header: 'rgba(11, 16, 32, 0.84)', nav: 'rgba(15, 22, 42, 0.92)',
+          numpad: '#090e1c', key: '#192340', keyAction: '#233054',
+          glass: 'rgba(15, 23, 46, 0.78)', glassBorder: 'rgba(165, 180, 252, 0.16)',
           scrimRgb: '11, 16, 32',
-          accent: '#6366f1',
-          accentHover: '#4f46e5',
-          accentFg: '#ffffff',
-          accentText: '#a5b4fc',
-          accentSoft: 'rgba(129, 140, 248, 0.18)',
-          accentBorder: 'rgba(129, 140, 248, 0.38)',
-          accentRing: 'rgba(129, 140, 248, 0.58)',
-          accentShadow: 'rgba(99, 102, 241, 0.32)'
+          accent: '#6366f1', accentHover: '#4f46e5', accentFg: '#ffffff', accentText: '#a5b4fc',
+          accentSoft: 'rgba(129, 140, 248, 0.18)', accentBorder: 'rgba(129, 140, 248, 0.38)',
+          accentRing: 'rgba(129, 140, 248, 0.58)', accentShadow: 'rgba(99, 102, 241, 0.32)'
         }
       },
       amber: {
         id: 'amber',
         nameKey: 'palette_amber',
         light: {
-          page: '#fdf8eb',
-          card: '#fffdf7',
-          cardHover: '#f9efd6',
-          elevated: '#ffffff',
-          muted: '#f5ebd1',
-          mutedHover: '#ecddb8',
-          border: 'rgba(161, 120, 42, 0.18)',
-          header: 'rgba(253, 248, 235, 0.86)',
-          nav: 'rgba(255, 252, 244, 0.92)',
-          numpad: '#f6edd5',
-          key: '#fffdf7',
-          keyAction: '#ebdcb6',
-          glass: 'rgba(255, 251, 240, 0.82)',
-          glassBorder: 'rgba(255, 255, 255, 0.70)',
+          page: '#fdf8eb', card: '#fffdf7', cardHover: '#f9efd6', elevated: '#ffffff',
+          muted: '#f5ebd1', mutedHover: '#ecddb8', border: 'rgba(161, 120, 42, 0.18)',
+          header: 'rgba(253, 248, 235, 0.86)', nav: 'rgba(255, 252, 244, 0.92)',
+          numpad: '#f6edd5', key: '#fffdf7', keyAction: '#ebdcb6',
+          glass: 'rgba(255, 251, 240, 0.82)', glassBorder: 'rgba(255, 255, 255, 0.70)',
           scrimRgb: '253, 248, 235',
-          accent: '#eab308',
-          accentHover: '#ca8a04',
-          accentFg: '#111827',
-          accentText: '#a16207',
-          accentSoft: 'rgba(234, 179, 8, 0.16)',
-          accentBorder: 'rgba(202, 138, 4, 0.40)',
-          accentRing: 'rgba(202, 138, 4, 0.62)',
-          accentShadow: 'rgba(202, 138, 4, 0.24)'
+          accent: '#eab308', accentHover: '#ca8a04', accentFg: '#111827', accentText: '#a16207',
+          accentSoft: 'rgba(234, 179, 8, 0.16)', accentBorder: 'rgba(202, 138, 4, 0.40)',
+          accentRing: 'rgba(202, 138, 4, 0.62)', accentShadow: 'rgba(202, 138, 4, 0.24)'
         },
         dark: {
-          page: '#17130a',
-          card: '#231d10',
-          cardHover: '#2e2615',
-          elevated: '#312817',
-          muted: '#292213',
-          mutedHover: '#362d1a',
-          border: 'rgba(250, 204, 21, 0.15)',
-          header: 'rgba(23, 19, 10, 0.86)',
-          nav: 'rgba(29, 24, 13, 0.92)',
-          numpad: '#120f08',
-          key: '#2a2213',
-          keyAction: '#3a301c',
-          glass: 'rgba(32, 26, 14, 0.80)',
-          glassBorder: 'rgba(250, 204, 21, 0.18)',
+          page: '#17130a', card: '#231d10', cardHover: '#2e2615', elevated: '#312817',
+          muted: '#292213', mutedHover: '#362d1a', border: 'rgba(250, 204, 21, 0.15)',
+          header: 'rgba(23, 19, 10, 0.86)', nav: 'rgba(29, 24, 13, 0.92)',
+          numpad: '#120f08', key: '#2a2213', keyAction: '#3a301c',
+          glass: 'rgba(32, 26, 14, 0.80)', glassBorder: 'rgba(250, 204, 21, 0.18)',
           scrimRgb: '23, 19, 10',
-          accent: '#facc15',
-          accentHover: '#eab308',
-          accentFg: '#111827',
-          accentText: '#fde047',
-          accentSoft: 'rgba(250, 204, 21, 0.17)',
-          accentBorder: 'rgba(250, 204, 21, 0.38)',
-          accentRing: 'rgba(250, 204, 21, 0.58)',
-          accentShadow: 'rgba(234, 179, 8, 0.26)'
+          accent: '#facc15', accentHover: '#eab308', accentFg: '#111827', accentText: '#fde047',
+          accentSoft: 'rgba(250, 204, 21, 0.17)', accentBorder: 'rgba(250, 204, 21, 0.38)',
+          accentRing: 'rgba(250, 204, 21, 0.58)', accentShadow: 'rgba(234, 179, 8, 0.26)'
         }
       },
       sky: {
         id: 'sky',
         nameKey: 'palette_sky',
         light: {
-          page: '#eff7fd',
-          card: '#ffffff',
-          cardHover: '#e3f1fb',
-          elevated: '#ffffff',
-          muted: '#e0effa',
-          mutedHover: '#cfe6f7',
-          border: 'rgba(14, 116, 176, 0.16)',
-          header: 'rgba(239, 247, 253, 0.85)',
-          nav: 'rgba(252, 254, 255, 0.90)',
-          numpad: '#e3f0fa',
-          key: '#ffffff',
-          keyAction: '#cfe4f5',
-          glass: 'rgba(244, 250, 255, 0.80)',
-          glassBorder: 'rgba(255, 255, 255, 0.65)',
+          page: '#eff7fd', card: '#ffffff', cardHover: '#e3f1fb', elevated: '#ffffff',
+          muted: '#e0effa', mutedHover: '#cfe6f7', border: 'rgba(14, 116, 176, 0.16)',
+          header: 'rgba(239, 247, 253, 0.85)', nav: 'rgba(252, 254, 255, 0.90)',
+          numpad: '#e3f0fa', key: '#ffffff', keyAction: '#cfe4f5',
+          glass: 'rgba(244, 250, 255, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
           scrimRgb: '239, 247, 253',
-          accent: '#0284c7',
-          accentHover: '#0369a1',
-          accentFg: '#ffffff',
-          accentText: '#0369a1',
-          accentSoft: 'rgba(2, 132, 199, 0.12)',
-          accentBorder: 'rgba(2, 132, 199, 0.36)',
-          accentRing: 'rgba(2, 132, 199, 0.56)',
-          accentShadow: 'rgba(2, 132, 199, 0.24)'
+          accent: '#0284c7', accentHover: '#0369a1', accentFg: '#ffffff', accentText: '#0369a1',
+          accentSoft: 'rgba(2, 132, 199, 0.12)', accentBorder: 'rgba(2, 132, 199, 0.36)',
+          accentRing: 'rgba(2, 132, 199, 0.56)', accentShadow: 'rgba(2, 132, 199, 0.24)'
         },
         dark: {
-          page: '#071522',
-          card: '#0f2236',
-          cardHover: '#152f4a',
-          elevated: '#173350',
-          muted: '#12283f',
-          mutedHover: '#1b3857',
-          border: 'rgba(125, 211, 252, 0.15)',
-          header: 'rgba(7, 21, 34, 0.84)',
-          nav: 'rgba(11, 27, 43, 0.92)',
-          numpad: '#06111c',
-          key: '#132b42',
-          keyAction: '#1c3b59',
-          glass: 'rgba(12, 30, 48, 0.78)',
-          glassBorder: 'rgba(125, 211, 252, 0.18)',
+          page: '#071522', card: '#0f2236', cardHover: '#152f4a', elevated: '#173350',
+          muted: '#12283f', mutedHover: '#1b3857', border: 'rgba(125, 211, 252, 0.15)',
+          header: 'rgba(7, 21, 34, 0.84)', nav: 'rgba(11, 27, 43, 0.92)',
+          numpad: '#06111c', key: '#132b42', keyAction: '#1c3b59',
+          glass: 'rgba(12, 30, 48, 0.78)', glassBorder: 'rgba(125, 211, 252, 0.18)',
           scrimRgb: '7, 21, 34',
-          accent: '#0ea5e9',
-          accentHover: '#0284c7',
-          accentFg: '#ffffff',
-          accentText: '#7dd3fc',
-          accentSoft: 'rgba(56, 189, 248, 0.18)',
-          accentBorder: 'rgba(56, 189, 248, 0.38)',
-          accentRing: 'rgba(56, 189, 248, 0.58)',
-          accentShadow: 'rgba(14, 165, 233, 0.30)'
+          accent: '#0ea5e9', accentHover: '#0284c7', accentFg: '#ffffff', accentText: '#7dd3fc',
+          accentSoft: 'rgba(56, 189, 248, 0.18)', accentBorder: 'rgba(56, 189, 248, 0.38)',
+          accentRing: 'rgba(56, 189, 248, 0.58)', accentShadow: 'rgba(14, 165, 233, 0.30)'
         }
       },
       green: {
         id: 'green',
         nameKey: 'palette_green',
         light: {
-          page: '#eff9f3',
-          card: '#ffffff',
-          cardHover: '#e1f3e9',
-          elevated: '#ffffff',
-          muted: '#dff1e7',
-          mutedHover: '#cde8da',
-          border: 'rgba(16, 120, 82, 0.16)',
-          header: 'rgba(239, 249, 243, 0.85)',
-          nav: 'rgba(252, 255, 253, 0.90)',
-          numpad: '#e2f2e9',
-          key: '#ffffff',
-          keyAction: '#cde6d8',
-          glass: 'rgba(244, 252, 247, 0.80)',
-          glassBorder: 'rgba(255, 255, 255, 0.65)',
+          page: '#eff9f3', card: '#ffffff', cardHover: '#e1f3e9', elevated: '#ffffff',
+          muted: '#dff1e7', mutedHover: '#cde8da', border: 'rgba(16, 120, 82, 0.16)',
+          header: 'rgba(239, 249, 243, 0.85)', nav: 'rgba(252, 255, 253, 0.90)',
+          numpad: '#e2f2e9', key: '#ffffff', keyAction: '#cde6d8',
+          glass: 'rgba(244, 252, 247, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
           scrimRgb: '239, 249, 243',
-          accent: '#059669',
-          accentHover: '#047857',
-          accentFg: '#ffffff',
-          accentText: '#047857',
-          accentSoft: 'rgba(5, 150, 105, 0.12)',
-          accentBorder: 'rgba(5, 150, 105, 0.36)',
-          accentRing: 'rgba(5, 150, 105, 0.56)',
-          accentShadow: 'rgba(5, 150, 105, 0.24)'
+          accent: '#059669', accentHover: '#047857', accentFg: '#ffffff', accentText: '#047857',
+          accentSoft: 'rgba(5, 150, 105, 0.12)', accentBorder: 'rgba(5, 150, 105, 0.36)',
+          accentRing: 'rgba(5, 150, 105, 0.56)', accentShadow: 'rgba(5, 150, 105, 0.24)'
         },
         dark: {
-          page: '#071813',
-          card: '#0f2720',
-          cardHover: '#16362c',
-          elevated: '#183a30',
-          muted: '#122e26',
-          mutedHover: '#1c4036',
-          border: 'rgba(110, 231, 183, 0.15)',
-          header: 'rgba(7, 24, 19, 0.84)',
-          nav: 'rgba(11, 31, 25, 0.92)',
-          numpad: '#06130f',
-          key: '#143129',
-          keyAction: '#1e453a',
-          glass: 'rgba(12, 34, 28, 0.78)',
-          glassBorder: 'rgba(110, 231, 183, 0.18)',
+          page: '#071813', card: '#0f2720', cardHover: '#16362c', elevated: '#183a30',
+          muted: '#122e26', mutedHover: '#1c4036', border: 'rgba(110, 231, 183, 0.15)',
+          header: 'rgba(7, 24, 19, 0.84)', nav: 'rgba(11, 31, 25, 0.92)',
+          numpad: '#06130f', key: '#143129', keyAction: '#1e453a',
+          glass: 'rgba(12, 34, 28, 0.78)', glassBorder: 'rgba(110, 231, 183, 0.18)',
           scrimRgb: '7, 24, 19',
-          accent: '#10b981',
-          accentHover: '#059669',
-          accentFg: '#052e16',
-          accentText: '#6ee7b7',
-          accentSoft: 'rgba(52, 211, 153, 0.18)',
-          accentBorder: 'rgba(52, 211, 153, 0.38)',
-          accentRing: 'rgba(52, 211, 153, 0.58)',
-          accentShadow: 'rgba(16, 185, 129, 0.28)'
+          accent: '#10b981', accentHover: '#059669', accentFg: '#052e16', accentText: '#6ee7b7',
+          accentSoft: 'rgba(52, 211, 153, 0.18)', accentBorder: 'rgba(52, 211, 153, 0.38)',
+          accentRing: 'rgba(52, 211, 153, 0.58)', accentShadow: 'rgba(16, 185, 129, 0.28)'
         }
       },
       rose: {
         id: 'rose',
         nameKey: 'palette_rose',
         light: {
-          page: '#fdf3f4',
-          card: '#ffffff',
-          cardHover: '#fae4e7',
-          elevated: '#ffffff',
-          muted: '#f8e2e5',
-          mutedHover: '#f3cfd4',
-          border: 'rgba(185, 45, 65, 0.16)',
-          header: 'rgba(253, 243, 244, 0.85)',
-          nav: 'rgba(255, 252, 252, 0.90)',
-          numpad: '#f9e5e8',
-          key: '#ffffff',
-          keyAction: '#f2d0d6',
-          glass: 'rgba(255, 246, 247, 0.80)',
-          glassBorder: 'rgba(255, 255, 255, 0.65)',
+          page: '#fdf3f4', card: '#ffffff', cardHover: '#fae4e7', elevated: '#ffffff',
+          muted: '#f8e2e5', mutedHover: '#f3cfd4', border: 'rgba(185, 45, 65, 0.16)',
+          header: 'rgba(253, 243, 244, 0.85)', nav: 'rgba(255, 252, 252, 0.90)',
+          numpad: '#f9e5e8', key: '#ffffff', keyAction: '#f2d0d6',
+          glass: 'rgba(255, 246, 247, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
           scrimRgb: '253, 243, 244',
-          accent: '#dc2626',
-          accentHover: '#b91c1c',
-          accentFg: '#ffffff',
-          accentText: '#b91c1c',
-          accentSoft: 'rgba(220, 38, 38, 0.11)',
-          accentBorder: 'rgba(220, 38, 38, 0.35)',
-          accentRing: 'rgba(220, 38, 38, 0.55)',
-          accentShadow: 'rgba(220, 38, 38, 0.24)'
+          accent: '#dc2626', accentHover: '#b91c1c', accentFg: '#ffffff', accentText: '#b91c1c',
+          accentSoft: 'rgba(220, 38, 38, 0.11)', accentBorder: 'rgba(220, 38, 38, 0.35)',
+          accentRing: 'rgba(220, 38, 38, 0.55)', accentShadow: 'rgba(220, 38, 38, 0.24)'
         },
         dark: {
-          page: '#1b0c10',
-          card: '#2a141a',
-          cardHover: '#381b23',
-          elevated: '#3c1e26',
-          muted: '#31171f',
-          mutedHover: '#42202a',
-          border: 'rgba(252, 165, 165, 0.15)',
-          header: 'rgba(27, 12, 16, 0.85)',
-          nav: 'rgba(34, 15, 21, 0.92)',
-          numpad: '#15090d',
-          key: '#331921',
-          keyAction: '#47232e',
-          glass: 'rgba(38, 17, 23, 0.78)',
-          glassBorder: 'rgba(252, 165, 165, 0.18)',
+          page: '#1b0c10', card: '#2a141a', cardHover: '#381b23', elevated: '#3c1e26',
+          muted: '#31171f', mutedHover: '#42202a', border: 'rgba(252, 165, 165, 0.15)',
+          header: 'rgba(27, 12, 16, 0.85)', nav: 'rgba(34, 15, 21, 0.92)',
+          numpad: '#15090d', key: '#331921', keyAction: '#47232e',
+          glass: 'rgba(38, 17, 23, 0.78)', glassBorder: 'rgba(252, 165, 165, 0.18)',
           scrimRgb: '27, 12, 16',
-          accent: '#ef4444',
-          accentHover: '#dc2626',
-          accentFg: '#ffffff',
-          accentText: '#fca5a5',
-          accentSoft: 'rgba(248, 113, 113, 0.18)',
-          accentBorder: 'rgba(248, 113, 113, 0.38)',
-          accentRing: 'rgba(248, 113, 113, 0.58)',
-          accentShadow: 'rgba(239, 68, 68, 0.30)'
+          accent: '#ef4444', accentHover: '#dc2626', accentFg: '#ffffff', accentText: '#fca5a5',
+          accentSoft: 'rgba(248, 113, 113, 0.18)', accentBorder: 'rgba(248, 113, 113, 0.38)',
+          accentRing: 'rgba(248, 113, 113, 0.58)', accentShadow: 'rgba(239, 68, 68, 0.30)'
         }
       },
       violet: {
         id: 'violet',
         nameKey: 'palette_violet',
         light: {
-          page: '#f6f2fd',
-          card: '#ffffff',
-          cardHover: '#ede4fb',
-          elevated: '#ffffff',
-          muted: '#eae1fa',
-          mutedHover: '#dcd0f6',
-          border: 'rgba(116, 72, 195, 0.16)',
-          header: 'rgba(246, 242, 253, 0.85)',
-          nav: 'rgba(253, 252, 255, 0.90)',
-          numpad: '#ede5fa',
-          key: '#ffffff',
-          keyAction: '#ded2f5',
-          glass: 'rgba(249, 246, 255, 0.80)',
-          glassBorder: 'rgba(255, 255, 255, 0.65)',
+          page: '#f6f2fd', card: '#ffffff', cardHover: '#ede4fb', elevated: '#ffffff',
+          muted: '#eae1fa', mutedHover: '#dcd0f6', border: 'rgba(116, 72, 195, 0.16)',
+          header: 'rgba(246, 242, 253, 0.85)', nav: 'rgba(253, 252, 255, 0.90)',
+          numpad: '#ede5fa', key: '#ffffff', keyAction: '#ded2f5',
+          glass: 'rgba(249, 246, 255, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
           scrimRgb: '246, 242, 253',
-          accent: '#7c3aed',
-          accentHover: '#6d28d9',
-          accentFg: '#ffffff',
-          accentText: '#6d28d9',
-          accentSoft: 'rgba(124, 58, 237, 0.11)',
-          accentBorder: 'rgba(124, 58, 237, 0.36)',
-          accentRing: 'rgba(124, 58, 237, 0.56)',
-          accentShadow: 'rgba(124, 58, 237, 0.24)'
+          accent: '#7c3aed', accentHover: '#6d28d9', accentFg: '#ffffff', accentText: '#6d28d9',
+          accentSoft: 'rgba(124, 58, 237, 0.11)', accentBorder: 'rgba(124, 58, 237, 0.36)',
+          accentRing: 'rgba(124, 58, 237, 0.56)', accentShadow: 'rgba(124, 58, 237, 0.24)'
         },
         dark: {
-          page: '#130c21',
-          card: '#1f1534',
-          cardHover: '#2b1d47',
-          elevated: '#2e204c',
-          muted: '#25193d',
-          mutedHover: '#332354',
-          border: 'rgba(196, 181, 253, 0.15)',
-          header: 'rgba(19, 12, 33, 0.85)',
-          nav: 'rgba(24, 16, 42, 0.92)',
-          numpad: '#0f091a',
-          key: '#271b40',
-          keyAction: '#372659',
-          glass: 'rgba(28, 18, 48, 0.78)',
-          glassBorder: 'rgba(196, 181, 253, 0.18)',
+          page: '#130c21', card: '#1f1534', cardHover: '#2b1d47', elevated: '#2e204c',
+          muted: '#25193d', mutedHover: '#332354', border: 'rgba(196, 181, 253, 0.15)',
+          header: 'rgba(19, 12, 33, 0.85)', nav: 'rgba(24, 16, 42, 0.92)',
+          numpad: '#0f091a', key: '#271b40', keyAction: '#372659',
+          glass: 'rgba(28, 18, 48, 0.78)', glassBorder: 'rgba(196, 181, 253, 0.18)',
           scrimRgb: '19, 12, 33',
-          accent: '#8b5cf6',
-          accentHover: '#7c3aed',
-          accentFg: '#ffffff',
-          accentText: '#c4b5fd',
-          accentSoft: 'rgba(167, 139, 250, 0.18)',
-          accentBorder: 'rgba(167, 139, 250, 0.38)',
-          accentRing: 'rgba(167, 139, 250, 0.58)',
-          accentShadow: 'rgba(139, 92, 246, 0.30)'
+          accent: '#8b5cf6', accentHover: '#7c3aed', accentFg: '#ffffff', accentText: '#c4b5fd',
+          accentSoft: 'rgba(167, 139, 250, 0.18)', accentBorder: 'rgba(167, 139, 250, 0.38)',
+          accentRing: 'rgba(167, 139, 250, 0.58)', accentShadow: 'rgba(139, 92, 246, 0.30)'
         }
       },
       mono: {
         id: 'mono',
         nameKey: 'palette_mono',
         light: {
-          page: '#f4f4f6',
-          card: '#ffffff',
-          cardHover: '#eaeaee',
-          elevated: '#ffffff',
-          muted: '#e6e6ea',
-          mutedHover: '#dadAE0',
-          border: 'rgba(24, 24, 27, 0.12)',
-          header: 'rgba(244, 244, 246, 0.86)',
-          nav: 'rgba(255, 255, 255, 0.92)',
-          numpad: '#e9e9ed',
-          key: '#ffffff',
-          keyAction: '#dcdce2',
-          glass: 'rgba(250, 250, 252, 0.82)',
-          glassBorder: 'rgba(255, 255, 255, 0.68)',
+          page: '#f4f4f6', card: '#ffffff', cardHover: '#eaeaee', elevated: '#ffffff',
+          muted: '#e6e6ea', mutedHover: '#dadae0', border: 'rgba(24, 24, 27, 0.12)',
+          header: 'rgba(244, 244, 246, 0.86)', nav: 'rgba(255, 255, 255, 0.92)',
+          numpad: '#e9e9ed', key: '#ffffff', keyAction: '#dcdce2',
+          glass: 'rgba(250, 250, 252, 0.82)', glassBorder: 'rgba(255, 255, 255, 0.68)',
           scrimRgb: '244, 244, 246',
-          accent: '#18181b',
-          accentHover: '#3f3f46',
-          accentFg: '#ffffff',
-          accentText: '#18181b',
-          accentSoft: 'rgba(24, 24, 27, 0.09)',
-          accentBorder: 'rgba(24, 24, 27, 0.28)',
-          accentRing: 'rgba(24, 24, 27, 0.52)',
-          accentShadow: 'rgba(24, 24, 27, 0.20)'
+          accent: '#18181b', accentHover: '#3f3f46', accentFg: '#ffffff', accentText: '#18181b',
+          accentSoft: 'rgba(24, 24, 27, 0.09)', accentBorder: 'rgba(24, 24, 27, 0.28)',
+          accentRing: 'rgba(24, 24, 27, 0.52)', accentShadow: 'rgba(24, 24, 27, 0.20)'
         },
         dark: {
-          page: '#000000',
-          card: '#141417',
-          cardHover: '#1f1f24',
-          elevated: '#222227',
-          muted: '#1a1a1f',
-          mutedHover: '#27272e',
-          border: 'rgba(255, 255, 255, 0.12)',
-          header: 'rgba(0, 0, 0, 0.84)',
-          nav: 'rgba(10, 10, 12, 0.92)',
-          numpad: '#09090b',
-          key: '#1c1c21',
-          keyAction: '#2b2b33',
-          glass: 'rgba(18, 18, 22, 0.80)',
-          glassBorder: 'rgba(255, 255, 255, 0.15)',
+          page: '#000000', card: '#141417', cardHover: '#1f1f24', elevated: '#222227',
+          muted: '#1a1a1f', mutedHover: '#27272e', border: 'rgba(255, 255, 255, 0.12)',
+          header: 'rgba(0, 0, 0, 0.84)', nav: 'rgba(10, 10, 12, 0.92)',
+          numpad: '#09090b', key: '#1c1c21', keyAction: '#2b2b33',
+          glass: 'rgba(18, 18, 22, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.15)',
           scrimRgb: '0, 0, 0',
-          accent: '#f4f4f5',
-          accentHover: '#d4d4d8',
-          accentFg: '#09090b',
-          accentText: '#f4f4f5',
-          accentSoft: 'rgba(244, 244, 245, 0.14)',
-          accentBorder: 'rgba(244, 244, 245, 0.34)',
-          accentRing: 'rgba(244, 244, 245, 0.56)',
-          accentShadow: 'rgba(255, 255, 255, 0.14)'
+          accent: '#f4f4f5', accentHover: '#d4d4d8', accentFg: '#09090b', accentText: '#f4f4f5',
+          accentSoft: 'rgba(244, 244, 245, 0.14)', accentBorder: 'rgba(244, 244, 245, 0.34)',
+          accentRing: 'rgba(244, 244, 245, 0.56)', accentShadow: 'rgba(255, 255, 255, 0.14)'
         }
       }
     };
@@ -1119,29 +973,20 @@
       root.setProperty('--accent-ring', p.accentRing);
       root.setProperty('--accent-shadow', p.accentShadow);
 
-      // Keep iOS / Android status bar and browser chrome seamlessly tinted
       const metaTheme = document.getElementById('meta-theme-color');
       if (metaTheme) metaTheme.setAttribute('content', p.page);
     }
 
     /**
-     * 5. REALISTIC UK-WIDE BUS ROUTES DATASET (Accurate Lat/Lng & UK Stand/Bay Codes)
+     * 5. BUILT-IN FALLBACK UK ROUTES (Used automatically in local preview when ./data/ is absent)
      */
-    const UK_ROUTES = [
-      // ---- BOLTON LOCAL & INTER-URBAN (Bee Network + Stagecoach + Transdev) ----
+    const FALLBACK_UK_ROUTES = [
       {
-        id: 'gm-534',
-        number: '534',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Go North West)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'gm-534', number: '534', region: 'manchester', subregion: 'bolton',
+        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
         directions: [
           {
-            headsign: 'Oldhams Estate Terminus',
-            via: 'Market Place, Halliwell, Astley Bridge, Broad O\'th Lane',
-            headwayMins: 15,
+            headsign: 'Oldhams Estate Terminus', via: 'Market Place, Halliwell, Astley Bridge, Broad O\'th Lane', headwayMins: 15,
             stops: [
               { id: 'gm534-0-1', name: 'Bolton Interchange', indicator: 'Stand C', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
               { id: 'gm534-0-2', name: 'Bolton Market Place / Bridge St', indicator: 'Stop GG', lat: 53.5795, lng: -2.4293, offsetMins: 2 },
@@ -1156,9 +1001,7 @@
             ]
           },
           {
-            headsign: 'Bolton Interchange',
-            via: 'Astley Bridge, Halliwell, Knowsley St, Bolton Market',
-            headwayMins: 15,
+            headsign: 'Bolton Interchange', via: 'Astley Bridge, Halliwell, Knowsley St, Bolton Market', headwayMins: 15,
             stops: [
               { id: 'gm534-1-1', name: 'Oldhams Estate Terminus (Selkirk Rd)', indicator: 'Terminus', lat: 53.6112, lng: -2.4468, offsetMins: 0 },
               { id: 'gm534-1-2', name: 'Oldhams Estate, Athlone Ave', indicator: 'adj Mackenzie St', lat: 53.6085, lng: -2.4445, offsetMins: 2 },
@@ -1173,19 +1016,11 @@
         ]
       },
       {
-        id: 'gm-575',
-        number: '575',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Go North West)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'gm-575', number: '575', region: 'manchester', subregion: 'bolton',
+        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
         directions: [
           {
-            headsign: 'Wigan Bus Station',
-            via: 'Bolton School, Heaton, Lostock, Horwich, Blackrod',
-            headwayMins: 15,
-            shortWorking: 'Horwich (The Crown)',
+            headsign: 'Wigan Bus Station', via: 'Bolton School, Heaton, Lostock, Horwich, Blackrod', headwayMins: 15, shortWorking: 'Horwich (The Crown)',
             stops: [
               { id: 'gm575-0-1', name: 'Bolton Interchange', indicator: 'Stand L', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
               { id: 'gm575-0-2', name: 'Bolton, Deansgate / Crown St', indicator: 'Westbound', lat: 53.5784, lng: -2.4315, offsetMins: 3 },
@@ -1194,716 +1029,166 @@
               { id: 'gm575-0-5', name: 'Lostock, Bolton Golf Club', indicator: 'Westbound', lat: 53.5834, lng: -2.5050, offsetMins: 21 },
               { id: 'gm575-0-6', name: 'Horwich, The Crown', indicator: 'Stop C', lat: 53.5942, lng: -2.5446, offsetMins: 30 },
               { id: 'gm575-0-7', name: 'Blackrod Rail Station', indicator: 'Stop B', lat: 53.5880, lng: -2.5730, offsetMins: 36 },
-              { id: 'gm575-0-8', name: 'Aspull, Finger Post', indicator: 'Stop C', lat: 53.5681, lng: -2.5861, offsetMins: 47 },
-              { id: 'gm575-0-9', name: 'Wigan Bus Station', indicator: 'Stand Q', lat: 53.5476, lng: -2.6334, offsetMins: 60 }
+              { id: 'gm575-0-8', name: 'Wigan Bus Station', indicator: 'Stand Q', lat: 53.5476, lng: -2.6334, offsetMins: 60 }
             ]
           },
           {
-            headsign: 'Bolton Interchange',
-            via: 'Aspull, Blackrod, Horwich, Lostock, Heaton',
-            headwayMins: 15,
+            headsign: 'Bolton Interchange', via: 'Blackrod, Horwich, Lostock, Heaton', headwayMins: 15,
             stops: [
               { id: 'gm575-1-1', name: 'Wigan Bus Station', indicator: 'Stand Q', lat: 53.5476, lng: -2.6334, offsetMins: 0 },
-              { id: 'gm575-1-2', name: 'Aspull, Finger Post', indicator: 'Stop A', lat: 53.5681, lng: -2.5861, offsetMins: 13 },
-              { id: 'gm575-1-3', name: 'Blackrod Rail Station', indicator: 'Stop A', lat: 53.5880, lng: -2.5730, offsetMins: 24 },
-              { id: 'gm575-1-4', name: 'Horwich, The Crown', indicator: 'Stop D', lat: 53.5942, lng: -2.5446, offsetMins: 30 },
-              { id: 'gm575-1-5', name: 'Lostock, Bolton Golf Club', indicator: 'Eastbound', lat: 53.5834, lng: -2.5050, offsetMins: 39 },
-              { id: 'gm575-1-6', name: 'Heaton, Chorley New Rd / Albert Rd', indicator: 'Eastbound', lat: 53.5812, lng: -2.4660, offsetMins: 47 },
-              { id: 'gm575-1-7', name: 'Gilnow Park, Bolton School', indicator: 'Eastbound', lat: 53.5806, lng: -2.4526, offsetMins: 51 },
-              { id: 'gm575-1-8', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 60 }
+              { id: 'gm575-1-2', name: 'Blackrod Rail Station', indicator: 'Stop A', lat: 53.5880, lng: -2.5730, offsetMins: 24 },
+              { id: 'gm575-1-3', name: 'Horwich, The Crown', indicator: 'Stop D', lat: 53.5942, lng: -2.5446, offsetMins: 30 },
+              { id: 'gm575-1-4', name: 'Heaton, Chorley New Rd / Albert Rd', indicator: 'Eastbound', lat: 53.5812, lng: -2.4660, offsetMins: 47 },
+              { id: 'gm575-1-5', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 60 }
             ]
           }
         ]
       },
       {
-        id: 'gm-582',
-        number: '582',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Go North West)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'gm-582', number: '582', region: 'manchester', subregion: 'bolton',
+        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
         directions: [
           {
-            headsign: 'Leigh Bus Station',
-            via: 'University of Bolton, Daubhill, Over Hulton, Atherton',
-            headwayMins: 10,
+            headsign: 'Leigh Bus Station', via: 'University of Bolton, Daubhill, Over Hulton, Atherton', headwayMins: 10,
             stops: [
               { id: 'gm582-0-1', name: 'Bolton Interchange', indicator: 'Stand R', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
               { id: 'gm582-0-2', name: 'University of Bolton / Derby St', indicator: 'Southbound', lat: 53.5724, lng: -2.4368, offsetMins: 3 },
-              { id: 'gm582-0-3', name: 'Daubhill, St Helens Rd / Deane Church Ln', indicator: 'Southbound', lat: 53.5637, lng: -2.4526, offsetMins: 9 },
+              { id: 'gm582-0-3', name: 'Daubhill, St Helens Rd', indicator: 'Southbound', lat: 53.5637, lng: -2.4526, offsetMins: 9 },
               { id: 'gm582-0-4', name: 'Hulton Lane Ends', indicator: 'Stop F', lat: 53.5542, lng: -2.4673, offsetMins: 14 },
-              { id: 'gm582-0-5', name: 'Over Hulton, Newbrook Rd', indicator: 'nr Firs Rd', lat: 53.5438, lng: -2.4789, offsetMins: 19 },
-              { id: 'gm582-0-6', name: 'Atherton Rail Station', indicator: 'Stop B', lat: 53.5322, lng: -2.4902, offsetMins: 24 },
-              { id: 'gm582-0-7', name: 'Atherton Market Street', indicator: 'Stop C', lat: 53.5245, lng: -2.4936, offsetMins: 28 },
-              { id: 'gm582-0-8', name: 'Leigh Bus Station', indicator: 'Stand D', lat: 53.4968, lng: -2.5178, offsetMins: 38 }
+              { id: 'gm582-0-5', name: 'Atherton Market Street', indicator: 'Stop C', lat: 53.5245, lng: -2.4936, offsetMins: 28 },
+              { id: 'gm582-0-6', name: 'Leigh Bus Station', indicator: 'Stand D', lat: 53.4968, lng: -2.5178, offsetMins: 38 }
             ]
           },
           {
-            headsign: 'Bolton Interchange',
-            via: 'Atherton, Over Hulton, Daubhill, University of Bolton',
-            headwayMins: 10,
+            headsign: 'Bolton Interchange', via: 'Atherton, Over Hulton, Daubhill', headwayMins: 10,
             stops: [
               { id: 'gm582-1-1', name: 'Leigh Bus Station', indicator: 'Stand D', lat: 53.4968, lng: -2.5178, offsetMins: 0 },
               { id: 'gm582-1-2', name: 'Atherton Market Street', indicator: 'Stop A', lat: 53.5245, lng: -2.4936, offsetMins: 10 },
-              { id: 'gm582-1-3', name: 'Atherton Rail Station', indicator: 'Stop A', lat: 53.5322, lng: -2.4902, offsetMins: 14 },
-              { id: 'gm582-1-4', name: 'Over Hulton, Newbrook Rd', indicator: 'opp Firs Rd', lat: 53.5438, lng: -2.4789, offsetMins: 19 },
-              { id: 'gm582-1-5', name: 'Hulton Lane Ends', indicator: 'Stop A', lat: 53.5542, lng: -2.4673, offsetMins: 24 },
-              { id: 'gm582-1-6', name: 'Daubhill, St Helens Rd', indicator: 'Northbound', lat: 53.5637, lng: -2.4526, offsetMins: 29 },
-              { id: 'gm582-1-7', name: 'University of Bolton / Derby St', indicator: 'Northbound', lat: 53.5724, lng: -2.4368, offsetMins: 35 },
-              { id: 'gm582-1-8', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 38 }
+              { id: 'gm582-1-3', name: 'Hulton Lane Ends', indicator: 'Stop A', lat: 53.5542, lng: -2.4673, offsetMins: 24 },
+              { id: 'gm582-1-4', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 38 }
             ]
           }
         ]
       },
       {
-        id: 'gm-501',
-        number: '501',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Go North West)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'gm-501', number: '501', region: 'manchester', subregion: 'bolton',
+        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
         directions: [
           {
-            headsign: 'Johnson Fold Estate',
-            via: 'Royal Bolton Hospital, Great Lever, Bolton, Doffcocker',
-            headwayMins: 12,
+            headsign: 'Johnson Fold Estate', via: 'Royal Bolton Hospital, Great Lever, Bolton, Doffcocker', headwayMins: 12,
             stops: [
               { id: 'gm501-0-1', name: 'Farnworth Bus Station', indicator: 'Stand A', lat: 53.5453, lng: -2.3991, offsetMins: 0 },
-              { id: 'gm501-0-2', name: 'Highfield Rd / Cherry Tree', indicator: 'Westbound', lat: 53.5506, lng: -2.4112, offsetMins: 6 },
-              { id: 'gm501-0-3', name: 'Royal Bolton Hospital', indicator: 'Stop C', lat: 53.5546, lng: -2.4192, offsetMins: 11 },
-              { id: 'gm501-0-4', name: 'Great Lever, Bradford Rd', indicator: 'Northbound', lat: 53.5625, lng: -2.4235, offsetMins: 17 },
-              { id: 'gm501-0-5', name: 'Bolton Interchange', indicator: 'Stand J', lat: 53.5734, lng: -2.4266, offsetMins: 24 },
-              { id: 'gm501-0-6', name: 'Brownlow Fold, Tennyson St', indicator: 'Westbound', lat: 53.5858, lng: -2.4442, offsetMins: 33 },
-              { id: 'gm501-0-7', name: 'Doffcocker, Church Rd', indicator: 'Westbound', lat: 53.5877, lng: -2.4614, offsetMins: 38 },
-              { id: 'gm501-0-8', name: 'Johnson Fold Estate Terminus', indicator: 'Terminus', lat: 53.5924, lng: -2.4748, offsetMins: 43 }
+              { id: 'gm501-0-2', name: 'Royal Bolton Hospital', indicator: 'Stop C', lat: 53.5546, lng: -2.4192, offsetMins: 11 },
+              { id: 'gm501-0-3', name: 'Bolton Interchange', indicator: 'Stand J', lat: 53.5734, lng: -2.4266, offsetMins: 24 },
+              { id: 'gm501-0-4', name: 'Doffcocker, Church Rd', indicator: 'Westbound', lat: 53.5877, lng: -2.4614, offsetMins: 38 },
+              { id: 'gm501-0-5', name: 'Johnson Fold Estate Terminus', indicator: 'Terminus', lat: 53.5924, lng: -2.4748, offsetMins: 43 }
             ]
           },
           {
-            headsign: 'Farnworth Bus Station',
-            via: 'Doffcocker, Bolton, Great Lever, Royal Bolton Hospital',
-            headwayMins: 12,
+            headsign: 'Farnworth Bus Station', via: 'Doffcocker, Bolton, Royal Bolton Hospital', headwayMins: 12,
             stops: [
               { id: 'gm501-1-1', name: 'Johnson Fold Estate Terminus', indicator: 'Terminus', lat: 53.5924, lng: -2.4748, offsetMins: 0 },
-              { id: 'gm501-1-2', name: 'Doffcocker, Church Rd', indicator: 'Eastbound', lat: 53.5877, lng: -2.4614, offsetMins: 5 },
-              { id: 'gm501-1-3', name: 'Brownlow Fold, Tennyson St', indicator: 'Eastbound', lat: 53.5858, lng: -2.4442, offsetMins: 10 },
-              { id: 'gm501-1-4', name: 'Bolton Interchange', indicator: 'Stand K', lat: 53.5734, lng: -2.4266, offsetMins: 19 },
-              { id: 'gm501-1-5', name: 'Great Lever, Bradford Rd', indicator: 'Southbound', lat: 53.5625, lng: -2.4235, offsetMins: 26 },
-              { id: 'gm501-1-6', name: 'Royal Bolton Hospital', indicator: 'Stop D', lat: 53.5546, lng: -2.4192, offsetMins: 32 },
-              { id: 'gm501-1-7', name: 'Farnworth Bus Station', indicator: 'Arrival', lat: 53.5453, lng: -2.3991, offsetMins: 43 }
+              { id: 'gm501-1-2', name: 'Bolton Interchange', indicator: 'Stand K', lat: 53.5734, lng: -2.4266, offsetMins: 19 },
+              { id: 'gm501-1-3', name: 'Royal Bolton Hospital', indicator: 'Stop D', lat: 53.5546, lng: -2.4192, offsetMins: 32 },
+              { id: 'gm501-1-4', name: 'Farnworth Bus Station', indicator: 'Arrival', lat: 53.5453, lng: -2.3991, offsetMins: 43 }
             ]
           }
         ]
       },
       {
-        id: 'gm-524',
-        number: '524',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Diamond)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'sc-125', number: '125', region: 'manchester', subregion: 'bolton',
+        operator: 'Stagecoach Merseyside & South Lancs', color: '#0284C7', textColor: '#FFFFFF',
         directions: [
           {
-            headsign: 'Bury Interchange',
-            via: 'Little Lever, Radcliffe, Ainsworth Rd, Bury Bridge',
-            headwayMins: 20,
-            stops: [
-              { id: 'gm524-0-1', name: 'Bolton Interchange', indicator: 'Stand F', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'gm524-0-2', name: 'Darcy Lever, Radcliffe Rd', indicator: 'Eastbound', lat: 53.5686, lng: -2.3976, offsetMins: 8 },
-              { id: 'gm524-0-3', name: 'Little Lever, Market St', indicator: 'Stop A', lat: 53.5633, lng: -2.3693, offsetMins: 15 },
-              { id: 'gm524-0-4', name: 'Radcliffe Bus Station', indicator: 'Stand B', lat: 53.5610, lng: -2.3264, offsetMins: 26 },
-              { id: 'gm524-0-5', name: 'Bury Interchange', indicator: 'Stand 8', lat: 53.5912, lng: -2.2974, offsetMins: 40 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange',
-            via: 'Radcliffe, Little Lever, Darcy Lever',
-            headwayMins: 20,
-            stops: [
-              { id: 'gm524-1-1', name: 'Bury Interchange', indicator: 'Stand 8', lat: 53.5912, lng: -2.2974, offsetMins: 0 },
-              { id: 'gm524-1-2', name: 'Radcliffe Bus Station', indicator: 'Stand A', lat: 53.5610, lng: -2.3264, offsetMins: 14 },
-              { id: 'gm524-1-3', name: 'Little Lever, Market St', indicator: 'Stop B', lat: 53.5633, lng: -2.3693, offsetMins: 25 },
-              { id: 'gm524-1-4', name: 'Darcy Lever, Radcliffe Rd', indicator: 'Westbound', lat: 53.5686, lng: -2.3976, offsetMins: 32 },
-              { id: 'gm524-1-5', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 40 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'sc-125',
-        number: '125',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Stagecoach Merseyside & South Lancs',
-        color: '#0284C7',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Preston Bus Station / Royal Preston Hospital',
-            via: 'Doffcocker, Horwich, Chorley, Bamber Bridge',
-            headwayMins: 15,
-            shortWorking: 'Chorley Interchange',
+            headsign: 'Preston Bus Station', via: 'Doffcocker, Horwich, Chorley, Bamber Bridge', headwayMins: 15, shortWorking: 'Chorley Interchange',
             stops: [
               { id: 'sc125-0-1', name: 'Bolton Interchange', indicator: 'Stand D', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
               { id: 'sc125-0-2', name: 'Doffcocker, Chorley Old Rd', indicator: 'Westbound', lat: 53.5892, lng: -2.4638, offsetMins: 11 },
-              { id: 'sc125-0-3', name: 'Bottom o\'th\' Moor, Blundell Arms', indicator: 'Westbound', lat: 53.5944, lng: -2.4978, offsetMins: 17 },
-              { id: 'sc125-0-4', name: 'Horwich, Church St / Leisure Centre', indicator: 'Westbound', lat: 53.6001, lng: -2.5432, offsetMins: 24 },
-              { id: 'sc125-0-5', name: 'Chorley Interchange', indicator: 'Stand E', lat: 53.6531, lng: -2.6274, offsetMins: 42 },
-              { id: 'sc125-0-6', name: 'Chorley Hospital', indicator: 'Stop 1', lat: 53.6663, lng: -2.6262, offsetMins: 48 },
-              { id: 'sc125-0-7', name: 'Bamber Bridge, Station Rd', indicator: 'Northbound', lat: 53.7263, lng: -2.6626, offsetMins: 65 },
-              { id: 'sc125-0-8', name: 'Preston Bus Station', indicator: 'Stand 29', lat: 53.7616, lng: -2.6967, offsetMins: 78 }
+              { id: 'sc125-0-3', name: 'Horwich, Church St', indicator: 'Westbound', lat: 53.6001, lng: -2.5432, offsetMins: 24 },
+              { id: 'sc125-0-4', name: 'Chorley Interchange', indicator: 'Stand E', lat: 53.6531, lng: -2.6274, offsetMins: 42 },
+              { id: 'sc125-0-5', name: 'Preston Bus Station', indicator: 'Stand 29', lat: 53.7616, lng: -2.6967, offsetMins: 78 }
             ]
           },
           {
-            headsign: 'Bolton Interchange',
-            via: 'Bamber Bridge, Chorley, Horwich, Doffcocker',
-            headwayMins: 15,
+            headsign: 'Bolton Interchange', via: 'Chorley, Horwich, Doffcocker', headwayMins: 15,
             stops: [
               { id: 'sc125-1-1', name: 'Preston Bus Station', indicator: 'Stand 29', lat: 53.7616, lng: -2.6967, offsetMins: 0 },
-              { id: 'sc125-1-2', name: 'Bamber Bridge, Station Rd', indicator: 'Southbound', lat: 53.7263, lng: -2.6626, offsetMins: 13 },
-              { id: 'sc125-1-3', name: 'Chorley Hospital', indicator: 'Stop 2', lat: 53.6663, lng: -2.6262, offsetMins: 30 },
-              { id: 'sc125-1-4', name: 'Chorley Interchange', indicator: 'Stand N', lat: 53.6531, lng: -2.6274, offsetMins: 36 },
-              { id: 'sc125-1-5', name: 'Horwich, Church St / Leisure Centre', indicator: 'Eastbound', lat: 53.6001, lng: -2.5432, offsetMins: 54 },
-              { id: 'sc125-1-6', name: 'Doffcocker, Chorley Old Rd', indicator: 'Eastbound', lat: 53.5892, lng: -2.4638, offsetMins: 67 },
-              { id: 'sc125-1-7', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 78 }
+              { id: 'sc125-1-2', name: 'Chorley Interchange', indicator: 'Stand N', lat: 53.6531, lng: -2.6274, offsetMins: 36 },
+              { id: 'sc125-1-3', name: 'Horwich, Church St', indicator: 'Eastbound', lat: 53.6001, lng: -2.5432, offsetMins: 54 },
+              { id: 'sc125-1-4', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 78 }
             ]
           }
         ]
       },
       {
-        id: 'td-1',
-        number: '1',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'The Blackburn Bus Company (Transdev)',
-        color: '#DC2626',
-        textColor: '#FFFFFF',
+        id: 'td-1', number: '1', region: 'manchester', subregion: 'bolton',
+        operator: 'The Blackburn Bus Company (Transdev)', color: '#DC2626', textColor: '#FFFFFF',
         directions: [
           {
-            headsign: 'Blackburn Bus Station',
-            via: 'Astley Bridge, Eagley, Egerton, Darwen, Ewood',
-            headwayMins: 20,
-            shortWorking: 'Darwen Town Centre',
+            headsign: 'Blackburn Bus Station', via: 'Astley Bridge, Eagley, Egerton, Darwen', headwayMins: 20, shortWorking: 'Darwen Town Centre',
             stops: [
               { id: 'td1-0-1', name: 'Bolton Interchange', indicator: 'Stand B', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'td1-0-2', name: 'Bolton Market Place / Bridge St', indicator: 'Stop GG', lat: 53.5795, lng: -2.4293, offsetMins: 3 },
-              { id: 'td1-0-3', name: 'Astley Bridge, The Pineapple', indicator: 'Stop D', lat: 53.6006, lng: -2.4347, offsetMins: 12 },
-              { id: 'td1-0-4', name: 'Eagley, Blackburn Rd / Andrew Ln', indicator: 'Stop A', lat: 53.6097, lng: -2.4310, offsetMins: 16 },
-              { id: 'td1-0-5', name: 'Egerton, Cross Guns Inn', indicator: 'Northbound', lat: 53.6273, lng: -2.4384, offsetMins: 22 },
-              { id: 'td1-0-6', name: 'Darwen Town Centre / Circus', indicator: 'Stand 1', lat: 53.6978, lng: -2.4694, offsetMins: 35 },
-              { id: 'td1-0-7', name: 'Ewood Hub', indicator: 'Northbound', lat: 53.7296, lng: -2.4820, offsetMins: 46 },
-              { id: 'td1-0-8', name: 'Blackburn Bus Station', indicator: 'Stand 7', lat: 53.7495, lng: -2.4810, offsetMins: 56 }
+              { id: 'td1-0-2', name: 'Astley Bridge, The Pineapple', indicator: 'Stop D', lat: 53.6006, lng: -2.4347, offsetMins: 12 },
+              { id: 'td1-0-3', name: 'Egerton, Cross Guns Inn', indicator: 'Northbound', lat: 53.6273, lng: -2.4384, offsetMins: 22 },
+              { id: 'td1-0-4', name: 'Darwen Town Centre', indicator: 'Stand 1', lat: 53.6978, lng: -2.4694, offsetMins: 35 },
+              { id: 'td1-0-5', name: 'Blackburn Bus Station', indicator: 'Stand 7', lat: 53.7495, lng: -2.4810, offsetMins: 56 }
             ]
           },
           {
-            headsign: 'Bolton Interchange',
-            via: 'Ewood, Darwen, Egerton, Eagley, Astley Bridge',
-            headwayMins: 20,
+            headsign: 'Bolton Interchange', via: 'Darwen, Egerton, Astley Bridge', headwayMins: 20,
             stops: [
               { id: 'td1-1-1', name: 'Blackburn Bus Station', indicator: 'Stand 7', lat: 53.7495, lng: -2.4810, offsetMins: 0 },
-              { id: 'td1-1-2', name: 'Ewood Hub', indicator: 'Southbound', lat: 53.7296, lng: -2.4820, offsetMins: 10 },
-              { id: 'td1-1-3', name: 'Darwen Town Centre', indicator: 'Stand 1', lat: 53.6978, lng: -2.4694, offsetMins: 21 },
-              { id: 'td1-1-4', name: 'Egerton, Cross Guns Inn', indicator: 'Southbound', lat: 53.6273, lng: -2.4384, offsetMins: 34 },
-              { id: 'td1-1-5', name: 'Eagley, Andrew Lane', indicator: 'Stop B', lat: 53.6097, lng: -2.4310, offsetMins: 40 },
-              { id: 'td1-1-6', name: 'Astley Bridge, The Pineapple', indicator: 'Stop E', lat: 53.6006, lng: -2.4347, offsetMins: 44 },
-              { id: 'td1-1-7', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 56 }
+              { id: 'td1-1-2', name: 'Darwen Town Centre', indicator: 'Stand 1', lat: 53.6978, lng: -2.4694, offsetMins: 21 },
+              { id: 'td1-1-3', name: 'Astley Bridge, The Pineapple', indicator: 'Stop E', lat: 53.6006, lng: -2.4347, offsetMins: 44 },
+              { id: 'td1-1-4', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 56 }
             ]
           }
         ]
       },
-
-      // ---- GREATER MANCHESTER (Bee Network) ----
       {
-        id: 'gm-37',
-        number: '37',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Go North West)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'gm-37', number: '37', region: 'manchester', subregion: 'bolton',
+        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
         directions: [
           {
-            headsign: 'Manchester Piccadilly Gardens',
-            via: 'Farnworth, Walkden, Swinton, Salford Crescent',
-            headwayMins: 12,
-            shortWorking: 'Salford Crescent',
+            headsign: 'Manchester Piccadilly Gardens', via: 'Farnworth, Walkden, Swinton, Salford Crescent', headwayMins: 12,
             stops: [
               { id: 'gm37-0-1', name: 'Bolton Interchange', indicator: 'Stand G', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'gm37-0-2', name: 'Trinity Street Station', indicator: 'Stop B', lat: 53.5718, lng: -2.4241, offsetMins: 2 },
-              { id: 'gm37-0-3', name: 'Royal Bolton Hospital', indicator: 'Stop A', lat: 53.5546, lng: -2.4192, offsetMins: 9 },
-              { id: 'gm37-0-4', name: 'Farnworth Bus Station', indicator: 'Stand B', lat: 53.5453, lng: -2.3991, offsetMins: 14 },
-              { id: 'gm37-0-5', name: 'Walkden Town Centre', indicator: 'Stop C', lat: 53.5245, lng: -2.3994, offsetMins: 22 },
-              { id: 'gm37-0-6', name: 'Swinton Civic Centre', indicator: 'Stop A', lat: 53.5112, lng: -2.3408, offsetMins: 32 },
-              { id: 'gm37-0-7', name: 'Salford Crescent Station', indicator: 'Stop B', lat: 53.4875, lng: -2.2755, offsetMins: 43 },
-              { id: 'gm37-0-8', name: 'Deansgate / Spinningfields', indicator: 'Stop NM', lat: 53.4810, lng: -2.2496, offsetMins: 50 },
-              { id: 'gm37-0-9', name: 'Piccadilly Gardens', indicator: 'Stand M', lat: 53.4809, lng: -2.2370, offsetMins: 56 }
+              { id: 'gm37-0-2', name: 'Royal Bolton Hospital', indicator: 'Stop A', lat: 53.5546, lng: -2.4192, offsetMins: 9 },
+              { id: 'gm37-0-3', name: 'Farnworth Bus Station', indicator: 'Stand B', lat: 53.5453, lng: -2.3991, offsetMins: 14 },
+              { id: 'gm37-0-4', name: 'Walkden Town Centre', indicator: 'Stop C', lat: 53.5245, lng: -2.3994, offsetMins: 22 },
+              { id: 'gm37-0-5', name: 'Salford Crescent Station', indicator: 'Stop B', lat: 53.4875, lng: -2.2755, offsetMins: 43 },
+              { id: 'gm37-0-6', name: 'Piccadilly Gardens', indicator: 'Stand M', lat: 53.4809, lng: -2.2370, offsetMins: 56 }
             ]
           },
           {
-            headsign: 'Bolton Interchange',
-            via: 'Salford Crescent, Swinton, Walkden, Farnworth',
-            headwayMins: 12,
+            headsign: 'Bolton Interchange', via: 'Salford Crescent, Walkden, Farnworth', headwayMins: 12,
             stops: [
               { id: 'gm37-1-1', name: 'Piccadilly Gardens', indicator: 'Stand M', lat: 53.4809, lng: -2.2370, offsetMins: 0 },
-              { id: 'gm37-1-2', name: 'Salford Central Station', indicator: 'Stop A', lat: 53.4834, lng: -2.2554, offsetMins: 7 },
-              { id: 'gm37-1-3', name: 'Salford Crescent Station', indicator: 'Stop A', lat: 53.4878, lng: -2.2762, offsetMins: 13 },
-              { id: 'gm37-1-4', name: 'Swinton Civic Centre', indicator: 'Stop B', lat: 53.5116, lng: -2.3414, offsetMins: 24 },
-              { id: 'gm37-1-5', name: 'Walkden Town Centre', indicator: 'Stop A', lat: 53.5249, lng: -2.3999, offsetMins: 34 },
-              { id: 'gm37-1-6', name: 'Farnworth Bus Station', indicator: 'Stand D', lat: 53.5456, lng: -2.3995, offsetMins: 42 },
-              { id: 'gm37-1-7', name: 'Royal Bolton Hospital', indicator: 'Stop B', lat: 53.5550, lng: -2.4198, offsetMins: 47 },
-              { id: 'gm37-1-8', name: 'Bolton Interchange', indicator: 'Stand A', lat: 53.5734, lng: -2.4266, offsetMins: 56 }
+              { id: 'gm37-1-2', name: 'Salford Crescent Station', indicator: 'Stop A', lat: 53.4878, lng: -2.2762, offsetMins: 13 },
+              { id: 'gm37-1-3', name: 'Farnworth Bus Station', indicator: 'Stand D', lat: 53.5456, lng: -2.3995, offsetMins: 42 },
+              { id: 'gm37-1-4', name: 'Bolton Interchange', indicator: 'Stand A', lat: 53.5734, lng: -2.4266, offsetMins: 56 }
             ]
           }
         ]
       },
       {
-        id: 'gm-8',
-        number: '8',
-        region: 'manchester',
-        subregion: 'bolton',
-        operator: 'Bee Network (Diamond)',
-        color: '#FFCC00',
-        textColor: '#111827',
+        id: 'ldn-8', number: '8', region: 'london', operator: 'Transport for London', color: '#DC241F', textColor: '#FFFFFF', tflLineId: '8',
         directions: [
           {
-            headsign: 'Shudehill Interchange',
-            via: 'Farnworth, Kearsley, Pendlebury, Salford',
-            headwayMins: 10,
-            stops: [
-              { id: 'gm8-0-1', name: 'Bolton Interchange', indicator: 'Stand H', lat: 53.5736, lng: -2.4262, offsetMins: 0 },
-              { id: 'gm8-0-2', name: 'Moses Gate Station', indicator: 'Stop A', lat: 53.5540, lng: -2.4048, offsetMins: 8 },
-              { id: 'gm8-0-3', name: 'Farnworth Market Street', indicator: 'Stop E', lat: 53.5461, lng: -2.3982, offsetMins: 12 },
-              { id: 'gm8-0-4', name: 'Kearsley Roundabout', indicator: 'Stop B', lat: 53.5356, lng: -2.3765, offsetMins: 18 },
-              { id: 'gm8-0-5', name: 'Pendlebury Bolton Road', indicator: 'Stop A', lat: 53.5094, lng: -2.3238, offsetMins: 27 },
-              { id: 'gm8-0-6', name: 'Salford Shopping Centre', indicator: 'Stop C', lat: 53.4910, lng: -2.2836, offsetMins: 35 },
-              { id: 'gm8-0-7', name: 'Shudehill Interchange', indicator: 'Stand K', lat: 53.4857, lng: -2.2384, offsetMins: 46 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange',
-            via: 'Salford, Pendlebury, Kearsley, Farnworth',
-            headwayMins: 10,
-            stops: [
-              { id: 'gm8-1-1', name: 'Shudehill Interchange', indicator: 'Stand K', lat: 53.4857, lng: -2.2384, offsetMins: 0 },
-              { id: 'gm8-1-2', name: 'Salford Shopping Centre', indicator: 'Stop D', lat: 53.4913, lng: -2.2842, offsetMins: 11 },
-              { id: 'gm8-1-3', name: 'Pendlebury Bolton Road', indicator: 'Stop B', lat: 53.5098, lng: -2.3243, offsetMins: 19 },
-              { id: 'gm8-1-4', name: 'Kearsley Roundabout', indicator: 'Stop A', lat: 53.5360, lng: -2.3771, offsetMins: 28 },
-              { id: 'gm8-1-5', name: 'Farnworth Market Street', indicator: 'Stop A', lat: 53.5464, lng: -2.3988, offsetMins: 34 },
-              { id: 'gm8-1-6', name: 'Bolton Interchange', indicator: 'Stand B', lat: 53.5736, lng: -2.4262, offsetMins: 46 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'gm-v1',
-        number: 'V1',
-        region: 'manchester',
-        operator: 'Bee Network (Vantage)',
-        color: '#EAB308',
-        textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Manchester Royal Infirmary',
-            via: 'Guided Busway, Tyldesley, Salford, Oxford Rd',
-            headwayMins: 15,
-            stops: [
-              { id: 'gmv1-0-1', name: 'Leigh Bus Station', indicator: 'Stand J', lat: 53.4968, lng: -2.5178, offsetMins: 0 },
-              { id: 'gmv1-0-2', name: 'Tyldesley Guided Busway', indicator: 'Eastbound', lat: 53.5110, lng: -2.4631, offsetMins: 11 },
-              { id: 'gmv1-0-3', name: 'Ellenbrook Park & Ride', indicator: 'Eastbound', lat: 53.5105, lng: -2.4112, offsetMins: 18 },
-              { id: 'gmv1-0-4', name: 'Salford Crescent', indicator: 'Stop B', lat: 53.4875, lng: -2.2755, offsetMins: 34 },
-              { id: 'gmv1-0-5', name: 'St Peter\'s Square', indicator: 'Stop C', lat: 53.4782, lng: -2.2435, offsetMins: 43 },
-              { id: 'gmv1-0-6', name: 'Manchester Royal Infirmary', indicator: 'Stop F', lat: 53.4628, lng: -2.2266, offsetMins: 52 }
-            ]
-          },
-          {
-            headsign: 'Leigh Bus Station',
-            via: 'Oxford Rd, Salford, Guided Busway',
-            headwayMins: 15,
-            stops: [
-              { id: 'gmv1-1-1', name: 'Manchester Royal Infirmary', indicator: 'Stop A', lat: 53.4628, lng: -2.2266, offsetMins: 0 },
-              { id: 'gmv1-1-2', name: 'St Peter\'s Square', indicator: 'Stop D', lat: 53.4785, lng: -2.2440, offsetMins: 9 },
-              { id: 'gmv1-1-3', name: 'Salford Crescent', indicator: 'Stop A', lat: 53.4879, lng: -2.2762, offsetMins: 18 },
-              { id: 'gmv1-1-4', name: 'Ellenbrook Park & Ride', indicator: 'Westbound', lat: 53.5108, lng: -2.4116, offsetMins: 34 },
-              { id: 'gmv1-1-5', name: 'Tyldesley Guided Busway', indicator: 'Westbound', lat: 53.5113, lng: -2.4636, offsetMins: 41 },
-              { id: 'gmv1-1-6', name: 'Leigh Bus Station', indicator: 'Stand A', lat: 53.4968, lng: -2.5178, offsetMins: 52 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'gm-192',
-        number: '192',
-        region: 'manchester',
-        operator: 'Bee Network (Stagecoach)',
-        color: '#FFCC00',
-        textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Manchester Piccadilly',
-            via: 'Stockport, Heaton Chapel, Levenshulme, Longsight',
-            headwayMins: 6,
-            stops: [
-              { id: 'gm192-0-1', name: 'Hazel Grove Park & Ride', indicator: 'Bay 1', lat: 53.3705, lng: -2.1142, offsetMins: 0 },
-              { id: 'gm192-0-2', name: 'Stepping Hill Hospital', indicator: 'Stop A', lat: 53.3834, lng: -2.1325, offsetMins: 6 },
-              { id: 'gm192-0-3', name: 'Stockport Interchange', indicator: 'Stand M', lat: 53.4094, lng: -2.1636, offsetMins: 18 },
-              { id: 'gm192-0-4', name: 'Levenshulme Market', indicator: 'Stop B', lat: 53.4437, lng: -2.1912, offsetMins: 30 },
-              { id: 'gm192-0-5', name: 'Longsight Library', indicator: 'Stop A', lat: 53.4573, lng: -2.2039, offsetMins: 36 },
-              { id: 'gm192-0-6', name: 'Piccadilly Gardens', indicator: 'Stand G', lat: 53.4807, lng: -2.2368, offsetMins: 48 }
-            ]
-          },
-          {
-            headsign: 'Hazel Grove',
-            via: 'Longsight, Levenshulme, Stockport',
-            headwayMins: 6,
-            stops: [
-              { id: 'gm192-1-1', name: 'Piccadilly Gardens', indicator: 'Stand G', lat: 53.4807, lng: -2.2368, offsetMins: 0 },
-              { id: 'gm192-1-2', name: 'Longsight Library', indicator: 'Stop B', lat: 53.4570, lng: -2.2035, offsetMins: 12 },
-              { id: 'gm192-1-3', name: 'Levenshulme Market', indicator: 'Stop A', lat: 53.4433, lng: -2.1908, offsetMins: 18 },
-              { id: 'gm192-1-4', name: 'Stockport Interchange', indicator: 'Stand D', lat: 53.4094, lng: -2.1636, offsetMins: 30 },
-              { id: 'gm192-1-5', name: 'Hazel Grove Park & Ride', indicator: 'Bay 2', lat: 53.3705, lng: -2.1142, offsetMins: 48 }
-            ]
-          }
-        ]
-      },
-
-      // ---- GREATER LONDON (TfL — Optional Live TfL API Sync) ----
-      {
-        id: 'ldn-8',
-        number: '8',
-        region: 'london',
-        operator: 'Transport for London (Stagecoach)',
-        color: '#DC241F',
-        textColor: '#FFFFFF',
-        tflLineId: '8',
-        directions: [
-          {
-            headsign: 'Tottenham Court Road',
-            via: 'Bethnal Green, Liverpool Street, Bank, Holborn',
-            headwayMins: 7,
-            shortWorking: 'Bank Station',
+            headsign: 'Tottenham Court Road', via: 'Bethnal Green, Liverpool Street, Bank, Holborn', headwayMins: 7,
             stops: [
               { id: 'ldn8-0-1', name: 'Bow Church Station', indicator: 'Stop M', lat: 51.5276, lng: -0.0207, offsetMins: 0 },
-              { id: 'ldn8-0-2', name: 'Bethnal Green Station', indicator: 'Stop B', lat: 51.5271, lng: -0.0555, offsetMins: 9 },
-              { id: 'ldn8-0-3', name: 'Shoreditch High Street', indicator: 'Stop F', lat: 51.5234, lng: -0.0757, offsetMins: 16 },
-              { id: 'ldn8-0-4', name: 'Liverpool Street Station', indicator: 'Stop L', lat: 51.5178, lng: -0.0823, offsetMins: 21 },
-              { id: 'ldn8-0-5', name: 'Bank Station / Threadneedle St', indicator: 'Stop E', lat: 51.5136, lng: -0.0886, offsetMins: 26 },
-              { id: 'ldn8-0-6', name: 'St Paul\'s Station', indicator: 'Stop SQ', lat: 51.5150, lng: -0.0975, offsetMins: 30 },
-              { id: 'ldn8-0-7', name: 'Holborn Station', indicator: 'Stop N', lat: 51.5174, lng: -0.1200, offsetMins: 38 },
-              { id: 'ldn8-0-8', name: 'Tottenham Court Road Station', indicator: 'Stop C', lat: 51.5165, lng: -0.1310, offsetMins: 43 }
+              { id: 'ldn8-0-2', name: 'Liverpool Street Station', indicator: 'Stop L', lat: 51.5178, lng: -0.0823, offsetMins: 21 },
+              { id: 'ldn8-0-3', name: 'Bank Station', indicator: 'Stop E', lat: 51.5136, lng: -0.0886, offsetMins: 26 },
+              { id: 'ldn8-0-4', name: 'Tottenham Court Road Station', indicator: 'Stop C', lat: 51.5165, lng: -0.1310, offsetMins: 43 }
             ]
           },
           {
-            headsign: 'Bow Church',
-            via: 'Holborn, St Paul\'s, Bank, Liverpool Street',
-            headwayMins: 7,
+            headsign: 'Bow Church', via: 'Bank, Liverpool Street, Bethnal Green', headwayMins: 7,
             stops: [
               { id: 'ldn8-1-1', name: 'Tottenham Court Road Station', indicator: 'Stop X', lat: 51.5165, lng: -0.1310, offsetMins: 0 },
-              { id: 'ldn8-1-2', name: 'Holborn Station', indicator: 'Stop M', lat: 51.5172, lng: -0.1195, offsetMins: 5 },
-              { id: 'ldn8-1-3', name: 'St Paul\'s Station', indicator: 'Stop SV', lat: 51.5147, lng: -0.0972, offsetMins: 13 },
-              { id: 'ldn8-1-4', name: 'Bank Station', indicator: 'Stop F', lat: 51.5134, lng: -0.0882, offsetMins: 17 },
-              { id: 'ldn8-1-5', name: 'Liverpool Street Station', indicator: 'Stop G', lat: 51.5175, lng: -0.0819, offsetMins: 22 },
-              { id: 'ldn8-1-6', name: 'Bethnal Green Station', indicator: 'Stop A', lat: 51.5270, lng: -0.0550, offsetMins: 34 },
-              { id: 'ldn8-1-7', name: 'Bow Church Station', indicator: 'Stop L', lat: 51.5276, lng: -0.0207, offsetMins: 43 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'ldn-24',
-        number: '24',
-        region: 'london',
-        operator: 'Transport for London (Go-Ahead)',
-        color: '#DC241F',
-        textColor: '#FFFFFF',
-        tflLineId: '24',
-        directions: [
-          {
-            headsign: 'Hampstead Heath',
-            via: 'Victoria, Westminster, Trafalgar Sq, Camden Town',
-            headwayMins: 8,
-            stops: [
-              { id: 'ldn24-0-1', name: 'Pimlico / Grosvenor Road', indicator: 'Stop C', lat: 51.4864, lng: -0.1376, offsetMins: 0 },
-              { id: 'ldn24-0-2', name: 'Victoria Station', indicator: 'Stop G', lat: 51.4965, lng: -0.1447, offsetMins: 8 },
-              { id: 'ldn24-0-3', name: 'Westminster Abbey', indicator: 'Stop X', lat: 51.5003, lng: -0.1277, offsetMins: 15 },
-              { id: 'ldn24-0-4', name: 'Trafalgar Square', indicator: 'Stop T', lat: 51.5080, lng: -0.1281, offsetMins: 21 },
-              { id: 'ldn24-0-5', name: 'Leicester Square / Charing Cross', indicator: 'Stop J', lat: 51.5113, lng: -0.1285, offsetMins: 25 },
-              { id: 'ldn24-0-6', name: 'Camden Town Station', indicator: 'Stop S', lat: 51.5392, lng: -0.1426, offsetMins: 40 },
-              { id: 'ldn24-0-7', name: 'Hampstead Heath / South End Green', indicator: 'Stop B', lat: 51.5554, lng: -0.1650, offsetMins: 52 }
-            ]
-          },
-          {
-            headsign: 'Pimlico',
-            via: 'Camden Town, Tottenham Ct Rd, Westminster, Victoria',
-            headwayMins: 8,
-            stops: [
-              { id: 'ldn24-1-1', name: 'Hampstead Heath / South End Green', indicator: 'Stop A', lat: 51.5554, lng: -0.1650, offsetMins: 0 },
-              { id: 'ldn24-1-2', name: 'Camden Town Station', indicator: 'Stop X', lat: 51.5390, lng: -0.1422, offsetMins: 12 },
-              { id: 'ldn24-1-3', name: 'Trafalgar Square', indicator: 'Stop B', lat: 51.5078, lng: -0.1278, offsetMins: 31 },
-              { id: 'ldn24-1-4', name: 'Westminster Abbey', indicator: 'Stop W', lat: 51.5001, lng: -0.1273, offsetMins: 37 },
-              { id: 'ldn24-1-5', name: 'Victoria Station', indicator: 'Stop H', lat: 51.4962, lng: -0.1442, offsetMins: 44 },
-              { id: 'ldn24-1-6', name: 'Pimlico / Grosvenor Road', indicator: 'Stop D', lat: 51.4864, lng: -0.1376, offsetMins: 52 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'ldn-n9',
-        number: 'N9',
-        region: 'london',
-        operator: 'Transport for London (Night)',
-        color: '#1E293B',
-        textColor: '#FACC15',
-        tflLineId: 'N9',
-        directions: [
-          {
-            headsign: 'Aldwych / Somerset House',
-            via: 'Heathrow T5, Hammersmith, Kensington, Piccadilly',
-            headwayMins: 20,
-            stops: [
-              { id: 'ldnn9-0-1', name: 'Heathrow Terminal 5', indicator: 'Stop 16', lat: 51.4713, lng: -0.4880, offsetMins: 0 },
-              { id: 'ldnn9-0-2', name: 'Heathrow Central Bus Station', indicator: 'Stop 19', lat: 51.4715, lng: -0.4535, offsetMins: 10 },
-              { id: 'ldnn9-0-3', name: 'Hounslow Bus Station', indicator: 'Stop C', lat: 51.4696, lng: -0.3612, offsetMins: 26 },
-              { id: 'ldnn9-0-4', name: 'Hammersmith Bus Station', indicator: 'Stop E', lat: 51.4927, lng: -0.2237, offsetMins: 46 },
-              { id: 'ldnn9-0-5', name: 'High Street Kensington', indicator: 'Stop B', lat: 51.5009, lng: -0.1925, offsetMins: 54 },
-              { id: 'ldnn9-0-6', name: 'Hyde Park Corner', indicator: 'Stop K', lat: 51.5028, lng: -0.1527, offsetMins: 63 },
-              { id: 'ldnn9-0-7', name: 'Piccadilly Circus', indicator: 'Stop B', lat: 51.5101, lng: -0.1342, offsetMins: 69 },
-              { id: 'ldnn9-0-8', name: 'Aldwych / Somerset House', indicator: 'Stop R', lat: 51.5119, lng: -0.1173, offsetMins: 76 }
-            ]
-          },
-          {
-            headsign: 'Heathrow Terminal 5',
-            via: 'Piccadilly, Kensington, Hammersmith, Hounslow',
-            headwayMins: 20,
-            stops: [
-              { id: 'ldnn9-1-1', name: 'Aldwych / Somerset House', indicator: 'Stop S', lat: 51.5119, lng: -0.1173, offsetMins: 0 },
-              { id: 'ldnn9-1-2', name: 'Piccadilly Circus', indicator: 'Stop E', lat: 51.5099, lng: -0.1345, offsetMins: 7 },
-              { id: 'ldnn9-1-3', name: 'Hyde Park Corner', indicator: 'Stop P', lat: 51.5026, lng: -0.1531, offsetMins: 13 },
-              { id: 'ldnn9-1-4', name: 'Hammersmith Bus Station', indicator: 'Stop A', lat: 51.4925, lng: -0.2241, offsetMins: 30 },
-              { id: 'ldnn9-1-5', name: 'Heathrow Central Bus Station', indicator: 'Stop 12', lat: 51.4715, lng: -0.4535, offsetMins: 66 },
-              { id: 'ldnn9-1-6', name: 'Heathrow Terminal 5', indicator: 'Stop 16', lat: 51.4713, lng: -0.4880, offsetMins: 76 }
-            ]
-          }
-        ]
-      },
-
-      // ---- WEST MIDLANDS (Birmingham / Coventry) ----
-      {
-        id: 'wm-x1',
-        number: 'X1',
-        region: 'west_midlands',
-        operator: 'National Express West Midlands',
-        color: '#E11D48',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Coventry Pool Meadow',
-            via: 'Birmingham Airport, NEC, Meriden, Allesley',
-            headwayMins: 15,
-            stops: [
-              { id: 'wmx1-0-1', name: 'Birmingham Moor Street Queensway', indicator: 'Stop MS12', lat: 52.4793, lng: -1.8924, offsetMins: 0 },
-              { id: 'wmx1-0-2', name: 'Bordesley Circus', indicator: 'Stop BC2', lat: 52.4744, lng: -1.8748, offsetMins: 7 },
-              { id: 'wmx1-0-3', name: 'Yardley Swan Centre', indicator: 'Stop Y1', lat: 52.4631, lng: -1.8165, offsetMins: 19 },
-              { id: 'wmx1-0-4', name: 'Birmingham International Station', indicator: 'Stand C', lat: 52.4508, lng: -1.7254, offsetMins: 33 },
-              { id: 'wmx1-0-5', name: 'Birmingham Airport Terminal', indicator: 'Stop J', lat: 52.4525, lng: -1.7322, offsetMins: 37 },
-              { id: 'wmx1-0-6', name: 'Meriden Village Green', indicator: 'Stop A', lat: 52.4384, lng: -1.6442, offsetMins: 49 },
-              { id: 'wmx1-0-7', name: 'Coventry Pool Meadow Bus Station', indicator: 'Stand C', lat: 52.4106, lng: -1.5059, offsetMins: 67 }
-            ]
-          },
-          {
-            headsign: 'Birmingham City Centre',
-            via: 'Meriden, Birmingham Airport, Yardley',
-            headwayMins: 15,
-            stops: [
-              { id: 'wmx1-1-1', name: 'Coventry Pool Meadow Bus Station', indicator: 'Stand C', lat: 52.4106, lng: -1.5059, offsetMins: 0 },
-              { id: 'wmx1-1-2', name: 'Meriden Village Green', indicator: 'Stop B', lat: 52.4386, lng: -1.6445, offsetMins: 18 },
-              { id: 'wmx1-1-3', name: 'Birmingham Airport Terminal', indicator: 'Stop K', lat: 52.4525, lng: -1.7322, offsetMins: 30 },
-              { id: 'wmx1-1-4', name: 'Birmingham International Station', indicator: 'Stand A', lat: 52.4508, lng: -1.7254, offsetMins: 34 },
-              { id: 'wmx1-1-5', name: 'Yardley Swan Centre', indicator: 'Stop Y2', lat: 52.4634, lng: -1.8170, offsetMins: 48 },
-              { id: 'wmx1-1-6', name: 'Birmingham Moor Street Queensway', indicator: 'Stop MS12', lat: 52.4793, lng: -1.8924, offsetMins: 67 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'wm-11a',
-        number: '11A',
-        region: 'west_midlands',
-        operator: 'National Express West Midlands',
-        color: '#2563EB',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Outer Circle (Anticlockwise)',
-            via: 'Bearwood, Harborne, Selly Oak, Acocks Green, Perry Barr',
-            headwayMins: 10,
-            stops: [
-              { id: 'wm11a-0-1', name: 'Bearwood Bus Station', indicator: 'Stand B', lat: 52.4733, lng: -1.9648, offsetMins: 0 },
-              { id: 'wm11a-0-2', name: 'Harborne High Street', indicator: 'Stop HB1', lat: 52.4581, lng: -1.9502, offsetMins: 10 },
-              { id: 'wm11a-0-3', name: 'Selly Oak Station', indicator: 'Stop SO2', lat: 52.4419, lng: -1.9362, offsetMins: 19 },
-              { id: 'wm11a-0-4', name: 'Kings Heath High Street', indicator: 'Stop KH4', lat: 52.4352, lng: -1.8935, offsetMins: 31 },
-              { id: 'wm11a-0-5', name: 'Acocks Green Village', indicator: 'Stop AG1', lat: 52.4459, lng: -1.8253, offsetMins: 46 },
-              { id: 'wm11a-0-6', name: 'Erdington Six Ways', indicator: 'Stop ER3', lat: 52.5214, lng: -1.8414, offsetMins: 68 },
-              { id: 'wm11a-0-7', name: 'Perry Barr One Stop', indicator: 'Stop PB2', lat: 52.5186, lng: -1.9032, offsetMins: 82 }
-            ]
-          },
-          {
-            headsign: 'Outer Circle (11C Clockwise)',
-            via: 'Perry Barr, Erdington, Acocks Green, Selly Oak',
-            headwayMins: 10,
-            stops: [
-              { id: 'wm11a-1-1', name: 'Perry Barr One Stop', indicator: 'Stop PB1', lat: 52.5186, lng: -1.9032, offsetMins: 0 },
-              { id: 'wm11a-1-2', name: 'Erdington Six Ways', indicator: 'Stop ER1', lat: 52.5214, lng: -1.8414, offsetMins: 14 },
-              { id: 'wm11a-1-3', name: 'Acocks Green Village', indicator: 'Stop AG2', lat: 52.4459, lng: -1.8253, offsetMins: 36 },
-              { id: 'wm11a-1-4', name: 'Kings Heath High Street', indicator: 'Stop KH1', lat: 52.4352, lng: -1.8935, offsetMins: 51 },
-              { id: 'wm11a-1-5', name: 'Selly Oak Station', indicator: 'Stop SO1', lat: 52.4419, lng: -1.9362, offsetMins: 63 },
-              { id: 'wm11a-1-6', name: 'Bearwood Bus Station', indicator: 'Stand A', lat: 52.4733, lng: -1.9648, offsetMins: 82 }
-            ]
-          }
-        ]
-      },
-
-      // ---- EDINBURGH (Lothian Buses) ----
-      {
-        id: 'edi-100',
-        number: '100',
-        region: 'edinburgh',
-        operator: 'Lothian Airlink',
-        color: '#0284C7',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Waverley Bridge (City Centre)',
-            via: 'Edinburgh Zoo, Corstorphine, Haymarket, Princes St',
-            headwayMins: 10,
-            stops: [
-              { id: 'edi100-0-1', name: 'Edinburgh Airport', indicator: 'Stance D', lat: 55.9481, lng: -3.3642, offsetMins: 0 },
-              { id: 'edi100-0-2', name: 'Maybury Junction', indicator: 'Eastbound', lat: 55.9412, lng: -3.3090, offsetMins: 8 },
-              { id: 'edi100-0-3', name: 'Edinburgh Zoo', indicator: 'Eastbound', lat: 55.9418, lng: -3.2683, offsetMins: 14 },
-              { id: 'edi100-0-4', name: 'Murrayfield Stadium', indicator: 'Stop A', lat: 55.9445, lng: -3.2371, offsetMins: 18 },
-              { id: 'edi100-0-5', name: 'Haymarket Station', indicator: 'Stop HC', lat: 55.9457, lng: -3.2182, offsetMins: 22 },
-              { id: 'edi100-0-6', name: 'Princes Street (West End)', indicator: 'Stop PK', lat: 55.9502, lng: -3.2063, offsetMins: 26 },
-              { id: 'edi100-0-7', name: 'Waverley Bridge', indicator: 'Stop A', lat: 55.9522, lng: -3.1920, offsetMins: 30 }
-            ]
-          },
-          {
-            headsign: 'Edinburgh Airport',
-            via: 'Princes St, Haymarket, Murrayfield, Zoo',
-            headwayMins: 10,
-            stops: [
-              { id: 'edi100-1-1', name: 'Waverley Bridge', indicator: 'Stop A', lat: 55.9522, lng: -3.1920, offsetMins: 0 },
-              { id: 'edi100-1-2', name: 'Haymarket Station', indicator: 'Stop HD', lat: 55.9459, lng: -3.2188, offsetMins: 8 },
-              { id: 'edi100-1-3', name: 'Edinburgh Zoo', indicator: 'Westbound', lat: 55.9420, lng: -3.2688, offsetMins: 16 },
-              { id: 'edi100-1-4', name: 'Edinburgh Airport', indicator: 'Stance D', lat: 55.9481, lng: -3.3642, offsetMins: 30 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'edi-26',
-        number: '26',
-        region: 'edinburgh',
-        operator: 'Lothian Buses',
-        color: '#8C1D40',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Seton Sands / Tranent',
-            via: 'Corstorphine, Haymarket, Princes St, Portobello',
-            headwayMins: 12,
-            shortWorking: 'Portobello',
-            stops: [
-              { id: 'edi26-0-1', name: 'Clerwood Terminus', indicator: 'Stand 1', lat: 55.9489, lng: -3.2966, offsetMins: 0 },
-              { id: 'edi26-0-2', name: 'Corstorphine High Street', indicator: 'Stop B', lat: 55.9426, lng: -3.2816, offsetMins: 6 },
-              { id: 'edi26-0-3', name: 'Haymarket Station', indicator: 'Stop HA', lat: 55.9457, lng: -3.2182, offsetMins: 19 },
-              { id: 'edi26-0-4', name: 'Princes Street (Foot of Mound)', indicator: 'Stop PE', lat: 55.9524, lng: -3.1955, offsetMins: 27 },
-              { id: 'edi26-0-5', name: 'Meadowbank Stadium', indicator: 'Eastbound', lat: 55.9562, lng: -3.1574, offsetMins: 36 },
-              { id: 'edi26-0-6', name: 'Portobello Town Hall', indicator: 'Stop C', lat: 55.9532, lng: -3.1128, offsetMins: 46 },
-              { id: 'edi26-0-7', name: 'Musselburgh High Street', indicator: 'Stop A', lat: 55.9430, lng: -3.0537, offsetMins: 58 }
-            ]
-          },
-          {
-            headsign: 'Clerwood',
-            via: 'Portobello, Princes St, Haymarket, Corstorphine',
-            headwayMins: 12,
-            stops: [
-              { id: 'edi26-1-1', name: 'Musselburgh High Street', indicator: 'Stop B', lat: 55.9430, lng: -3.0537, offsetMins: 0 },
-              { id: 'edi26-1-2', name: 'Portobello Town Hall', indicator: 'Stop A', lat: 55.9535, lng: -3.1131, offsetMins: 12 },
-              { id: 'edi26-1-3', name: 'Princes Street', indicator: 'Stop PF', lat: 55.9522, lng: -3.1959, offsetMins: 31 },
-              { id: 'edi26-1-4', name: 'Haymarket Station', indicator: 'Stop HB', lat: 55.9459, lng: -3.2188, offsetMins: 39 },
-              { id: 'edi26-1-5', name: 'Clerwood Terminus', indicator: 'Stand 1', lat: 55.9489, lng: -3.2966, offsetMins: 58 }
-            ]
-          }
-        ]
-      },
-
-      // ---- BRISTOL (First West of England) ----
-      {
-        id: 'brs-8',
-        number: '8',
-        region: 'bristol',
-        operator: 'First West of England',
-        color: '#7C3AED',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Clifton Village',
-            via: 'Temple Meads, City Centre, Park Street, Clifton Triangle',
-            headwayMins: 12,
-            stops: [
-              { id: 'brs8-0-1', name: 'Bristol Temple Meads Station', indicator: 'Stop T4', lat: 51.4491, lng: -2.5811, offsetMins: 0 },
-              { id: 'brs8-0-2', name: 'The Centre (Broad Quay)', indicator: 'Stop C7', lat: 51.4526, lng: -2.5974, offsetMins: 8 },
-              { id: 'brs8-0-3', name: 'Park Street Top / Wills Memorial', indicator: 'Stop B', lat: 51.4561, lng: -2.6041, offsetMins: 13 },
-              { id: 'brs8-0-4', name: 'Clifton Down Station', indicator: 'Stop A', lat: 51.4642, lng: -2.6110, offsetMins: 19 },
-              { id: 'brs8-0-5', name: 'Clifton Village (Christ Church)', indicator: 'Stop C', lat: 51.4564, lng: -2.6194, offsetMins: 26 }
-            ]
-          },
-          {
-            headsign: 'Temple Meads Station',
-            via: 'Clifton Triangle, Park Street, The Centre',
-            headwayMins: 12,
-            stops: [
-              { id: 'brs8-1-1', name: 'Clifton Village (Christ Church)', indicator: 'Stop A', lat: 51.4564, lng: -2.6194, offsetMins: 0 },
-              { id: 'brs8-1-2', name: 'Clifton Down Station', indicator: 'Stop B', lat: 51.4642, lng: -2.6110, offsetMins: 7 },
-              { id: 'brs8-1-3', name: 'Park Street Top', indicator: 'Stop A', lat: 51.4559, lng: -2.6038, offsetMins: 13 },
-              { id: 'brs8-1-4', name: 'The Centre (Colston Ave)', indicator: 'Stop C2', lat: 51.4528, lng: -2.5970, offsetMins: 18 },
-              { id: 'brs8-1-5', name: 'Bristol Temple Meads Station', indicator: 'Stop T1', lat: 51.4491, lng: -2.5811, offsetMins: 26 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'brs-m1',
-        number: 'm1',
-        region: 'bristol',
-        operator: 'metrobus Bristol',
-        color: '#059669',
-        textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Hengrove Park',
-            via: 'Cribbs Causeway, UWE Frenchay, Cabot Circus, Bedminster',
-            headwayMins: 10,
-            stops: [
-              { id: 'brsm1-0-1', name: 'Cribbs Causeway Bus Station', indicator: 'Bay D', lat: 51.5256, lng: -2.5975, offsetMins: 0 },
-              { id: 'brsm1-0-2', name: 'UWE Frenchay Campus', indicator: 'Stop E', lat: 51.5008, lng: -2.5484, offsetMins: 14 },
-              { id: 'brsm1-0-3', name: 'Cabot Circus South', indicator: 'Stop S3', lat: 51.4582, lng: -2.5852, offsetMins: 27 },
-              { id: 'brsm1-0-4', name: 'The Centre', indicator: 'Stop C9', lat: 51.4522, lng: -2.5978, offsetMins: 32 },
-              { id: 'brsm1-0-5', name: 'Bedminster Parade', indicator: 'Stop A', lat: 51.4426, lng: -2.5961, offsetMins: 39 },
-              { id: 'brsm1-0-6', name: 'Hengrove Park', indicator: 'Bay 1', lat: 51.4148, lng: -2.5806, offsetMins: 52 }
-            ]
-          },
-          {
-            headsign: 'Cribbs Causeway',
-            via: 'Bedminster, The Centre, UWE Frenchay',
-            headwayMins: 10,
-            stops: [
-              { id: 'brsm1-1-1', name: 'Hengrove Park', indicator: 'Bay 2', lat: 51.4148, lng: -2.5806, offsetMins: 0 },
-              { id: 'brsm1-1-2', name: 'Bedminster Parade', indicator: 'Stop B', lat: 51.4428, lng: -2.5958, offsetMins: 13 },
-              { id: 'brsm1-1-3', name: 'The Centre', indicator: 'Stop C4', lat: 51.4525, lng: -2.5974, offsetMins: 20 },
-              { id: 'brsm1-1-4', name: 'UWE Frenchay Campus', indicator: 'Stop B', lat: 51.5008, lng: -2.5484, offsetMins: 38 },
-              { id: 'brsm1-1-5', name: 'Cribbs Causeway Bus Station', indicator: 'Bay A', lat: 51.5256, lng: -2.5975, offsetMins: 52 }
+              { id: 'ldn8-1-2', name: 'Bank Station', indicator: 'Stop F', lat: 51.5134, lng: -0.0882, offsetMins: 17 },
+              { id: 'ldn8-1-3', name: 'Bow Church Station', indicator: 'Stop L', lat: 51.5276, lng: -0.0207, offsetMins: 43 }
             ]
           }
         ]
@@ -1912,17 +1197,12 @@
 
     /**
      * 6. SMART ROUTE PREFIX INDEX ENGINE (Trie-based O(1) Lookup)
-     *    ============================================================================
-     *    BODS INTEGRATION HOOK:
-     *    When UK-wide BODS data is deployed, simply feed the lightweight route index
-     *    array [{ number: '534', region: 'manchester', subregion: 'bolton' }, ...]
-     *    into `window.UKBusPrefixIndex.build(allUkRouteNumbers)` for instant <1ms
-     *    smart key disabling across 15,000+ UK bus routes!
-     *    ============================================================================
+     *    Directly fed by GitHub Actions generated `data/prefix_index.json`!
      */
     const RoutePrefixIndex = (function createRoutePrefixIndex() {
       let triesByScope = {};
       let lettersByScope = {};
+      let totalIndexedCount = 0;
 
       function insertIntoTrie(scope, rawNumber) {
         const num = String(rawNumber || '').trim().toUpperCase();
@@ -1944,7 +1224,9 @@
       function build(routeRecords) {
         triesByScope = {};
         lettersByScope = {};
-        (routeRecords || []).forEach(r => {
+        const records = routeRecords || [];
+        totalIndexedCount = records.length;
+        records.forEach(r => {
           insertIntoTrie('all', r.number);
           if (r.region) insertIntoTrie(r.region, r.number);
           if (r.subregion) insertIntoTrie(r.subregion, r.number);
@@ -1970,7 +1252,7 @@
           .sort();
 
         const regionLetters = Array.from(lettersByScope[scope] || []).sort();
-        const fallbackPool = ['X', 'N', 'V', 'A', 'M'];
+        const fallbackPool = ['X', 'N', 'V', 'A', 'B'];
         const keys = validNextLetters.map(ch => ({ char: ch, enabled: true }));
 
         const seen = new Set(validNextLetters);
@@ -1990,18 +1272,23 @@
         return keys;
       }
 
-      build(UK_ROUTES);
+      function getCount() {
+        return totalIndexedCount;
+      }
+
+      build(FALLBACK_UK_ROUTES);
 
       return {
         build,
         getNextValidChars,
-        getLetterKeysForScope
+        getLetterKeysForScope,
+        getCount
       };
     })();
     window.UKBusPrefixIndex = RoutePrefixIndex;
 
     /**
-     * 7. APPLICATION STATE (Default Tab = 'nearby', Persisted in localStorage)
+     * 7. APPLICATION STATE (BODS Live + Fallback, Default Tab = 'nearby')
      */
     const DEFAULT_PREFS = {
       lang: 'zh-HK',
@@ -2032,20 +1319,55 @@
       }
     }
 
+    function buildSummaryFromFallback(routes) {
+      return routes.map(r => ({
+        id: r.id,
+        number: r.number,
+        region: r.region,
+        subregion: r.subregion || '',
+        operator: r.operator,
+        color: r.color,
+        textColor: r.textColor,
+        tflLineId: r.tflLineId || '',
+        out: r.directions[0] ? r.directions[0].headsign : '',
+        in: r.directions[1] ? r.directions[1].headsign : '',
+        searchBlob: `${r.number} ${r.operator} ${r.region} ${r.subregion || ''} ${r.directions.map(d => d.headsign + ' ' + d.via + ' ' + d.stops.map(s => s.name).join(' ')).join(' ')}`.toLowerCase()
+      }));
+    }
+
+    const initialDetailsCache = {};
+    FALLBACK_UK_ROUTES.forEach(r => { initialDetailsCache[r.id] = r; });
+
     const state = {
       prefs: loadStorage('ukbus_prefs_v2', DEFAULT_PREFS),
       savedStops: loadArrayStorage('ukbus_saved_v2'),
-      activeTab: 'nearby',   // Start directly on Nearby Buses
+      activeTab: 'nearby',
       selectedRegion: 'all',
-      searchMode: 'route',   // 'route' (Smart Numpad ONLY) | 'place' (System Keyboard)
+      searchMode: 'route',
       searchQuery: '',
       keypadOpen: true,
       activeRouteId: null,
+      loadingRouteId: null,
+      routeLoadError: false,
       directionIdx: 0,
       selectedStopId: null,
       userLocation: null,
+
+      // BODS Data Layer State
+      bodsConnected: false,
+      bodsRoutesSummary: buildSummaryFromFallback(FALLBACK_UK_ROUTES),
+      routeDetailsCache: initialDetailsCache,
+      nearbyGridCache: {},
+      nearbyItems: [],
+      nearbyLoading: false,
+      availableRegions: ['all', 'bolton', 'manchester', 'london'],
+
+      // Live Vehicle State (Cloudflare Worker + TfL)
+      liveVehiclesByRoute: {}, // { routeId: { fetchedAt, loading, vehicles: [...] } }
       tflLiveCache: {},
+
       etaTickTimer: null,
+      livePollTimer: null,
       lastRenderedViewKey: null
     };
 
@@ -2061,8 +1383,292 @@
       return (I18N[state.prefs.lang] && I18N[state.prefs.lang][key]) || I18N['en-GB'][key] || key;
     }
 
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
     /**
-     * 8. LAYOUT MODE CONTROLLER (Map ONLY Visible When Viewing a Route)
+     * 8. BODS DATA LOADER (Prefix Index + Routes Summary + On-Demand Route JSON + Spatial Grid)
+     */
+    function naturalRouteSort(a, b) {
+      const na = parseInt(a.number, 10);
+      const nb = parseInt(b.number, 10);
+      if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb;
+      return String(a.number).localeCompare(String(b.number), undefined, { numeric: true, sensitivity: 'base' });
+    }
+
+    async function bootstrapBodsData() {
+      try {
+        const [prefixRes, summaryRes] = await Promise.all([
+          fetch(`${BODS_CONFIG.dataBaseUrl}/prefix_index.json`),
+          fetch(`${BODS_CONFIG.dataBaseUrl}/routes_summary.json`)
+        ]);
+
+        if (!prefixRes.ok || !summaryRes.ok) {
+          throw new Error('Static BODS JSON not present on this host');
+        }
+
+        const [prefixData, summaryData] = await Promise.all([
+          prefixRes.json(),
+          summaryRes.json()
+        ]);
+
+        if (Array.isArray(prefixData) && prefixData.length > 0) {
+          // Plug real BODS prefix index directly into the Smart Numpad Trie engine!
+          RoutePrefixIndex.build(prefixData);
+        }
+
+        if (Array.isArray(summaryData) && summaryData.length > 0) {
+          // Pre-compute lightweight search string & natural sort
+          state.bodsRoutesSummary = summaryData
+            .map(r => ({
+              ...r,
+              searchBlob: `${r.number} ${r.operator || ''} ${r.region || ''} ${r.subregion || ''} ${r.out || ''} ${r.in || ''}`.toLowerCase()
+            }))
+            .sort(naturalRouteSort);
+
+          // Dynamically detect which UK regions exist in the current BODS feed
+          const present = new Set(['all']);
+          state.bodsRoutesSummary.forEach(r => {
+            if (r.subregion === 'bolton') present.add('bolton');
+            if (r.region) present.add(r.region);
+          });
+          const preferredOrder = ['all', 'bolton', 'manchester', 'london', 'west_midlands', 'edinburgh', 'bristol', 'other_uk'];
+          state.availableRegions = preferredOrder.filter(k => present.has(k));
+
+          state.bodsConnected = true;
+          const badge = document.getElementById('header-bods-badge');
+          if (badge) badge.classList.remove('hidden');
+
+          // Load real nearby grid around user / Bolton
+          await refreshNearbyStops();
+          renderPanel({ preserveScroll: true });
+        }
+      } catch (err) {
+        console.info('Running in built-in demo mode (BODS static JSONs not found locally):', err.message);
+        state.bodsConnected = false;
+        refreshNearbyFromFallback();
+        renderPanel({ preserveScroll: true });
+      }
+    }
+
+    async function fetchRouteDetail(routeId) {
+      if (state.routeDetailsCache[routeId]) {
+        return state.routeDetailsCache[routeId];
+      }
+      const res = await fetch(`${BODS_CONFIG.dataBaseUrl}/routes/${encodeURIComponent(routeId)}.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      // Normalize London routes for optional TfL sync
+      if (data.region === 'london' && !data.tflLineId) {
+        data.tflLineId = data.number;
+      }
+      state.routeDetailsCache[routeId] = data;
+      return data;
+    }
+
+    function refreshNearbyFromFallback() {
+      const refPoint = state.userLocation || { lat: 53.5780, lng: -2.4290 };
+      const allStops = [];
+      FALLBACK_UK_ROUTES.forEach(route => {
+        route.directions.forEach((dir, dirIdx) => {
+          dir.stops.forEach(stop => {
+            const distKm = haversineKm(refPoint.lat, refPoint.lng, stop.lat, stop.lng);
+            allStops.push({
+              rid: route.id,
+              num: route.number,
+              col: route.color,
+              fg: route.textColor,
+              d: dirIdx,
+              hs: dir.headsign,
+              sid: stop.id,
+              sn: stop.name,
+              ind: stop.indicator,
+              lat: stop.lat,
+              lng: stop.lng,
+              off: stop.offsetMins,
+              headwayMins: dir.headwayMins || 15,
+              distKm
+            });
+          });
+        });
+      });
+      allStops.sort((a, b) => a.distKm - b.distKm);
+      state.nearbyItems = allStops.slice(0, 24);
+    }
+
+    async function refreshNearbyStops() {
+      if (!state.bodsConnected) {
+        refreshNearbyFromFallback();
+        return;
+      }
+
+      const refPoint = state.userLocation || { lat: 53.5780, lng: -2.4290 };
+      const centerLat = Math.round(refPoint.lat * 20) / 20;
+      const centerLng = Math.round(refPoint.lng * 20) / 20;
+
+      // Query 3x3 surrounding 0.05-deg grid tiles (~10km window)
+      const keys = [];
+      for (let dLat = -1; dLat <= 1; dLat++) {
+        for (let dLng = -1; dLng <= 1; dLng++) {
+          const latVal = centerLat + dLat * 0.05;
+          const lngVal = centerLng + dLng * 0.05;
+          keys.push(`${latVal.toFixed(2)}_${lngVal.toFixed(2)}`);
+        }
+      }
+
+      state.nearbyLoading = true;
+      if (!state.activeRouteId && state.activeTab === 'nearby') {
+        renderPanel({ preserveScroll: true });
+      }
+
+      const tileResults = await Promise.all(keys.map(async (k) => {
+        if (state.nearbyGridCache[k]) return state.nearbyGridCache[k];
+        try {
+          const res = await fetch(`${BODS_CONFIG.dataBaseUrl}/stops_grid/${k}.json`);
+          if (!res.ok) {
+            state.nearbyGridCache[k] = [];
+            return [];
+          }
+          const arr = await res.json();
+          state.nearbyGridCache[k] = Array.isArray(arr) ? arr : [];
+          return state.nearbyGridCache[k];
+        } catch {
+          return [];
+        }
+      }));
+
+      const seen = new Set();
+      const merged = [];
+      tileResults.forEach(list => {
+        list.forEach(item => {
+          const uniq = `${item.rid}|${item.d}|${item.sid}`;
+          if (seen.has(uniq)) return;
+          seen.add(uniq);
+          const distKm = haversineKm(refPoint.lat, refPoint.lng, item.lat, item.lng);
+          merged.push({ ...item, headwayMins: 15, distKm });
+        });
+      });
+
+      merged.sort((a, b) => a.distKm - b.distKm);
+      state.nearbyItems = merged.slice(0, 30);
+      state.nearbyLoading = false;
+
+      if (!state.activeRouteId && state.activeTab === 'nearby') {
+        renderPanel({ preserveScroll: true });
+      }
+    }
+
+    /**
+     * 9. CLOUDFLARE WORKER LIVE BUS ENGINE (With 15-Min Ghost Bus Filter!)
+     */
+    function computeRouteBbox(route) {
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      (route.directions || []).forEach(dir => {
+        (dir.stops || []).forEach(s => {
+          if (s.lat < minLat) minLat = s.lat;
+          if (s.lat > maxLat) maxLat = s.lat;
+          if (s.lng < minLng) minLng = s.lng;
+          if (s.lng > maxLng) maxLng = s.lng;
+        });
+      });
+      const pad = 0.045;
+      return `${(minLng - pad).toFixed(4)},${(minLat - pad).toFixed(4)},${(maxLng + pad).toFixed(4)},${(maxLat + pad).toFixed(4)}`;
+    }
+
+    function filterFreshVehicles(rawVehicles) {
+      const now = Date.now();
+      return (rawVehicles || []).filter(v => {
+        if (typeof v.lat !== 'number' || typeof v.lng !== 'number') return false;
+        if (!v.recordedAt) return true;
+        const ts = Date.parse(v.recordedAt);
+        if (Number.isNaN(ts)) return true;
+        const ageMs = now - ts;
+        // Reject ghost/parked buses older than 15 minutes (allow small clock skew up to 2 mins)
+        return ageMs <= BODS_CONFIG.maxVehicleAgeMs && ageMs >= -120000;
+      }).map(v => {
+        const ts = Date.parse(v.recordedAt);
+        const ageSec = Number.isNaN(ts) ? 0 : Math.max(0, Math.round((now - ts) / 1000));
+        return { ...v, ageSec };
+      });
+    }
+
+    async function fetchLiveBusesForRoute(route, force = false) {
+      if (!route || !BODS_CONFIG.liveWorkerUrl) return;
+
+      const existing = state.liveVehiclesByRoute[route.id];
+      if (!force && existing && (Date.now() - existing.fetchedAt) < 12000) {
+        return;
+      }
+
+      state.liveVehiclesByRoute[route.id] = {
+        fetchedAt: existing ? existing.fetchedAt : 0,
+        loading: true,
+        vehicles: existing ? existing.vehicles : []
+      };
+
+      try {
+        const bbox = computeRouteBbox(route);
+        const url = `${BODS_CONFIG.liveWorkerUrl}/?line=${encodeURIComponent(route.number)}&bbox=${encodeURIComponent(bbox)}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+
+        if (!res.ok) throw new Error(`Worker HTTP ${res.status}`);
+        const data = await res.json();
+        const freshVehicles = filterFreshVehicles(data.vehicles || []);
+
+        state.liveVehiclesByRoute[route.id] = {
+          fetchedAt: Date.now(),
+          loading: false,
+          vehicles: freshVehicles,
+          rawCount: (data.vehicles || []).length
+        };
+
+        if (state.activeRouteId === route.id) {
+          renderLiveBusesOnMap(route);
+          renderPanel({ preserveScroll: true });
+        }
+      } catch (err) {
+        console.warn('Live GPS fetch skipped/failed:', err.message);
+        state.liveVehiclesByRoute[route.id] = {
+          fetchedAt: Date.now(),
+          loading: false,
+          vehicles: existing ? existing.vehicles : []
+        };
+        if (state.activeRouteId === route.id) {
+          renderPanel({ preserveScroll: true });
+        }
+      }
+    }
+
+    function stopLivePolling() {
+      if (state.livePollTimer) {
+        clearInterval(state.livePollTimer);
+        state.livePollTimer = null;
+      }
+    }
+
+    function startLivePolling(route) {
+      stopLivePolling();
+      fetchLiveBusesForRoute(route, true);
+      state.livePollTimer = setInterval(() => {
+        const active = getRouteById(state.activeRouteId);
+        if (active) {
+          fetchLiveBusesForRoute(active, true);
+        } else {
+          stopLivePolling();
+        }
+      }, BODS_CONFIG.livePollIntervalMs);
+    }
+
+    /**
+     * 10. LAYOUT MODE CONTROLLER (Map ONLY Visible When Viewing a Route)
      */
     function syncLayoutMode() {
       const inRoute = !!state.activeRouteId;
@@ -2089,11 +1695,12 @@
     }
 
     /**
-     * 9. THEME & PURE OPENSTREETMAP LEAFLET ENGINE (Lazy Initialized on Route View)
+     * 11. THEME & PURE OPENSTREETMAP LEAFLET ENGINE (Lazy Initialized on Route View)
      */
     let map = null;
     let baseTileLayer = null;
     let routeLayerGroup = null;
+    let liveBusLayerGroup = null;
     let userLocationMarker = null;
     let stopMarkersMap = {};
 
@@ -2149,6 +1756,7 @@
           });
           updateMapTiles();
           routeLayerGroup = L.layerGroup().addTo(map);
+          liveBusLayerGroup = L.layerGroup().addTo(map);
           syncUserMarkerOnMap();
 
           window.addEventListener('resize', () => {
@@ -2184,12 +1792,56 @@
       });
     }
 
+    function renderLiveBusesOnMap(route) {
+      if (!map || !liveBusLayerGroup || !route) return;
+      liveBusLayerGroup.clearLayers();
+
+      const liveState = state.liveVehiclesByRoute[route.id];
+      const vehicles = (liveState && liveState.vehicles) ? liveState.vehicles : [];
+
+      vehicles.forEach(v => {
+        const bearingStyle = typeof v.bearing === 'number'
+          ? `transform: rotate(${v.bearing}deg);`
+          : '';
+        const ageLabel = v.ageSec < 60
+          ? `${v.ageSec}${t('bus_updated_sec')}`
+          : `${Math.round(v.ageSec / 60)}${t('bus_updated_min')}`;
+
+        const busIcon = L.divIcon({
+          className: 'custom-live-bus-pin',
+          html: `<div class="relative flex items-center justify-center">
+            <div style="background:${route.color};color:${route.textColor};" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xl border-2 border-white flex items-center gap-1 whitespace-nowrap">
+              <span class="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+              <span>🚌 ${escapeHtml(route.number)}</span>
+              ${typeof v.bearing === 'number' ? `<span style="display:inline-block;${bearingStyle}" class="text-[9px] leading-none">▲</span>` : ''}
+            </div>
+          </div>`,
+          iconSize: [64, 24],
+          iconAnchor: [32, 12]
+        });
+
+        const marker = L.marker([v.lat, v.lng], { icon: busIcon, zIndexOffset: 750 }).addTo(liveBusLayerGroup);
+        marker.bindTooltip(
+          `<div class="space-y-0.5">
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded bg-emerald-500/30 text-emerald-300 text-[10px] font-bold">GPS #${escapeHtml(v.vehicleRef || 'Bus')}</span>
+              <span>${escapeHtml(v.destination || route.number)}</span>
+            </div>
+            <div class="text-[10px] text-slate-300">${ageLabel}${v.direction ? ' · ' + escapeHtml(v.direction) : ''}</div>
+          </div>`,
+          { direction: 'top', offset: [0, -14], className: 'glass-tooltip' }
+        );
+      });
+    }
+
     function renderRouteOnMap(route, dirIdx, fitBounds = true) {
-      if (!map || !routeLayerGroup) return;
+      if (!map || !routeLayerGroup || !route) return;
       routeLayerGroup.clearLayers();
       stopMarkersMap = {};
 
-      const dir = route.directions[dirIdx];
+      const dir = route.directions[dirIdx] || route.directions[0];
+      if (!dir || !dir.stops || dir.stops.length === 0) return;
+
       const latLngs = dir.stops.map(s => [s.lat, s.lng]);
 
       L.polyline(latLngs, {
@@ -2206,21 +1858,6 @@
         lineJoin: 'round'
       }).addTo(routeLayerGroup);
 
-      if (latLngs.length >= 2) {
-        const busIdx = Math.min(1, latLngs.length - 2);
-        const midLat = (latLngs[busIdx][0] + latLngs[busIdx + 1][0]) / 2;
-        const midLng = (latLngs[busIdx][1] + latLngs[busIdx + 1][1]) / 2;
-        const busIcon = L.divIcon({
-          className: 'custom-bus-pin',
-          html: `<div style="background:${route.color};color:${route.textColor};" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-lg border-2 border-white flex items-center gap-1 whitespace-nowrap">
-            <span>🚌</span><span>${route.number}</span>
-          </div>`,
-          iconSize: [44, 22],
-          iconAnchor: [22, 11]
-        });
-        L.marker([midLat, midLng], { icon: busIcon, interactive: false, zIndexOffset: 300 }).addTo(routeLayerGroup);
-      }
-
       dir.stops.forEach((stop, idx) => {
         const isSelected = state.selectedStopId === stop.id;
         const marker = L.marker([stop.lat, stop.lng], {
@@ -2230,8 +1867,8 @@
 
         marker.bindTooltip(
           `<div class="flex items-center gap-1.5">
-            <span class="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-bold">${stop.indicator}</span>
-            <span>${stop.name}</span>
+            <span class="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-bold">${escapeHtml(stop.indicator)}</span>
+            <span>${escapeHtml(stop.name)}</span>
           </div>`,
           { direction: 'top', offset: [0, -14], className: 'glass-tooltip' }
         );
@@ -2242,6 +1879,8 @@
 
         stopMarkersMap[stop.id] = marker;
       });
+
+      renderLiveBusesOnMap(route);
 
       if (fitBounds && latLngs.length > 0) {
         map.fitBounds(L.latLngBounds(latLngs), {
@@ -2267,10 +1906,11 @@
         statusPill.classList.remove('hidden');
       }
 
+      const route = getRouteById(state.activeRouteId);
+      if (!route) return;
+      const dir = route.directions[state.directionIdx] || route.directions[0];
+
       Object.entries(stopMarkersMap).forEach(([id, marker]) => {
-        const route = getRouteById(state.activeRouteId);
-        if (!route) return;
-        const dir = route.directions[state.directionIdx];
         const idx = dir.stops.findIndex(s => s.id === id);
         const isSel = id === stop.id;
         marker.setIcon(createStopPinIcon(idx + 1, route.color, route.textColor, isSel));
@@ -2291,7 +1931,7 @@
     }
 
     /**
-     * 10. REAL-TIME & SCHEDULED ETA ENGINE (Plus Optional Live London TfL Sync)
+     * 12. REAL-TIME GPS + SCHEDULED ETA ENGINE (Worker SIRI-VM + TfL + Timetable Fallback)
      */
     function hashSeed(str) {
       let h = 2166136261;
@@ -2330,10 +1970,104 @@
       }
     }
 
+    function estimateLiveGpsDepartures(route, dirIdx, stop) {
+      const liveState = state.liveVehiclesByRoute[route.id];
+      if (!liveState || !liveState.vehicles || liveState.vehicles.length === 0) return [];
+
+      const dir = route.directions[dirIdx] || route.directions[0];
+      const oppDir = route.directions.length > 1 ? route.directions[dirIdx === 0 ? 1 : 0] : null;
+      const stops = dir.stops || [];
+      const targetIdx = stops.findIndex(s => s.id === stop.id);
+      if (targetIdx < 0) return [];
+
+      const now = new Date();
+      const headsignWord = (dir.headsign || '').toLowerCase().split(/[\s,/]+/)[0];
+      const oppWord = oppDir ? (oppDir.headsign || '').toLowerCase().split(/[\s,/]+/)[0] : '';
+
+      const liveDeps = [];
+      liveState.vehicles.forEach(v => {
+        // Skip bus if its destination clearly names ONLY the opposite terminus
+        const destLower = (v.destination || '').toLowerCase();
+        if (oppWord && oppWord.length > 3 && destLower.includes(oppWord) && (!headsignWord || !destLower.includes(headsignWord))) {
+          return;
+        }
+
+        // Project bus onto nearest stop along this direction
+        let nearestIdx = -1;
+        let nearestDistKm = Infinity;
+        for (let i = 0; i < stops.length; i++) {
+          const d = haversineKm(v.lat, v.lng, stops[i].lat, stops[i].lng);
+          if (d < nearestDistKm) {
+            nearestDistKm = d;
+            nearestIdx = i;
+          }
+        }
+
+        // Ignore vehicles far off this route corridor (> 2.2 km) or already past this stop
+        if (nearestIdx < 0 || nearestDistKm > 2.2 || nearestIdx > targetIdx) return;
+
+        // Calculate ETA using route stop offset delta + geodesic distance check (~20 km/h urban speed)
+        const offsetDelta = Math.max(0, (stop.offsetMins || 0) - (stops[nearestIdx].offsetMins || 0));
+        const directDistKm = haversineKm(v.lat, v.lng, stop.lat, stop.lng);
+        const distMins = Math.round((directDistKm / 20) * 60);
+        const ageMins = (v.ageSec || 0) / 60;
+
+        let estMins = nearestIdx === targetIdx
+          ? Math.max(0, distMins - Math.floor(ageMins))
+          : Math.max(1, Math.round(Math.max(offsetDelta, distMins) - ageMins * 0.5));
+
+        const arrDate = new Date(now.getTime() + estMins * 60000);
+        liveDeps.push({
+          mins: estMins,
+          arrivalDate: arrDate,
+          isLive: true,
+          fromBodsGps: true,
+          vehicleRef: v.vehicleRef || '',
+          destination: v.destination || dir.headsign,
+          isShort: false
+        });
+      });
+
+      liveDeps.sort((a, b) => a.mins - b.mins);
+      return liveDeps.slice(0, 3);
+    }
+
+    function getScheduledDepartures(routeId, dirIdx, stopId, offsetMins, headwayMins, headsign, shortWorking) {
+      const now = new Date();
+      const headway = headwayMins || 15;
+      const totalMinsToday = now.getHours() * 60 + now.getMinutes();
+      const routeSeed = hashSeed(routeId + '-' + dirIdx) % headway;
+
+      const isLateNight = now.getHours() >= 23 || now.getHours() < 5;
+      const effectiveHeadway = isLateNight ? Math.min(45, headway * 2) : headway;
+
+      const phase = (routeSeed + (offsetMins || 0)) % effectiveHeadway;
+      let firstWait = (phase - (totalMinsToday % effectiveHeadway) + effectiveHeadway) % effectiveHeadway;
+      if (firstWait === 0 && now.getSeconds() > 40) firstWait = effectiveHeadway;
+
+      const departures = [];
+      for (let i = 0; i < 3; i++) {
+        const mins = firstWait + i * effectiveHeadway;
+        const arrDate = new Date(now.getTime() + mins * 60000);
+        const isShort = i === 1 && shortWorking && (hashSeed(stopId) % 3 === 0);
+
+        departures.push({
+          mins,
+          arrivalDate: arrDate,
+          isLive: false,
+          fromBodsGps: false,
+          destination: isShort ? shortWorking : headsign,
+          isShort
+        });
+      }
+      return departures;
+    }
+
     function getDeparturesForStop(route, dirIdx, stop) {
       const now = new Date();
-      const dir = route.directions[dirIdx];
+      const dir = route.directions[dirIdx] || route.directions[0];
 
+      // 1. Real London TfL Live API (if available)
       if (route.tflLineId && state.tflLiveCache[route.tflLineId]) {
         const liveArr = state.tflLiveCache[route.tflLineId].arrivals;
         const keyword = stop.name.split('/')[0].split(' ')[0].toLowerCase();
@@ -2345,10 +2079,9 @@
         if (matched.length >= 2) {
           return matched.map(m => {
             const mins = Math.max(0, Math.round(m.timeToStation / 60));
-            const arrDate = new Date(now.getTime() + mins * 60000);
             return {
               mins,
-              arrivalDate: arrDate,
+              arrivalDate: new Date(now.getTime() + mins * 60000),
               isLive: true,
               fromTfLApi: true,
               destination: m.destinationName || dir.headsign,
@@ -2358,39 +2091,29 @@
         }
       }
 
-      const headway = dir.headwayMins || 12;
-      const totalMinsToday = now.getHours() * 60 + now.getMinutes();
-      const routeSeed = hashSeed(route.id + '-' + dirIdx) % headway;
+      // 2. Real BODS Worker SIRI-VM GPS Vehicles (Ghost-filtered!)
+      const gpsLive = estimateLiveGpsDepartures(route, dirIdx, stop);
 
-      const isLateNight = now.getHours() >= 23 || now.getHours() < 5;
-      const effectiveHeadway = isLateNight ? Math.min(45, headway * 2) : headway;
+      // 3. Fill remaining slots (up to 3 total) with scheduled timetable times
+      const scheduled = getScheduledDepartures(
+        route.id,
+        dirIdx,
+        stop.id,
+        stop.offsetMins,
+        dir.headwayMins || 15,
+        dir.headsign,
+        dir.shortWorking
+      );
 
-      const phase = (routeSeed + stop.offsetMins) % effectiveHeadway;
-      let firstWait = (phase - (totalMinsToday % effectiveHeadway) + effectiveHeadway) % effectiveHeadway;
-      if (firstWait === 0 && now.getSeconds() > 40) firstWait = effectiveHeadway;
+      if (gpsLive.length === 0) return scheduled;
 
-      const departures = [];
-      for (let i = 0; i < 3; i++) {
-        let mins = firstWait + i * effectiveHeadway;
-        const isLive = i < 2 && ((hashSeed(stop.id + i) % 5) !== 0);
-        if (isLive && mins > 2) {
-          const jitter = ((hashSeed(stop.id + now.getHours() + i) % 3) - 1);
-          mins = Math.max(0, mins + jitter);
-        }
-
-        const arrDate = new Date(now.getTime() + mins * 60000);
-        const isShort = i === 1 && dir.shortWorking && (hashSeed(stop.id) % 3 === 0);
-
-        departures.push({
-          mins,
-          arrivalDate: arrDate,
-          isLive,
-          fromTfLApi: false,
-          destination: isShort ? dir.shortWorking : dir.headsign,
-          isShort
-        });
+      const combined = [...gpsLive];
+      for (const sc of scheduled) {
+        if (combined.length >= 3) break;
+        const tooClose = combined.some(l => Math.abs(l.mins - sc.mins) <= 2);
+        if (!tooClose) combined.push(sc);
       }
-      return departures;
+      return combined.sort((a, b) => a.mins - b.mins).slice(0, 3);
     }
 
     function formatCountdownText(mins) {
@@ -2433,7 +2156,7 @@
     }
 
     /**
-     * 11. iOS-STYLE SWIPE-TO-DELETE MANAGER (Saved Tab)
+     * 13. iOS-STYLE SWIPE-TO-DELETE MANAGER (Saved Tab)
      * Supports: Swipe left to reveal Delete | Cancel via blank-area tap, vertical scroll, swipe right, or tapping card
      */
     const SWIPE_DELETE_WIDTH = 86;
@@ -2607,15 +2330,15 @@
     }
 
     /**
-     * 12. HELPERS, SCROLL-PRESERVING RENDERER & NAVIGATION ACTIONS
+     * 14. HELPERS, SCROLL-PRESERVING RENDERER & NAVIGATION ACTIONS
      */
     function getRouteById(id) {
-      return UK_ROUTES.find(r => r.id === id) || null;
+      return state.routeDetailsCache[id] || null;
     }
 
     function getCollisionNumbers() {
       const counts = {};
-      UK_ROUTES.forEach(r => {
+      state.bodsRoutesSummary.forEach(r => {
         counts[r.number] = (counts[r.number] || 0) + 1;
       });
       return counts;
@@ -2632,7 +2355,24 @@
         state.savedStops.splice(idx, 1);
         showToast(t('toast_unsaved'));
       } else {
-        state.savedStops.unshift({ routeId, dirIdx, stopId });
+        const route = getRouteById(routeId);
+        const dir = route && (route.directions[dirIdx] || route.directions[0]);
+        const stop = dir && dir.stops.find(s => s.id === stopId);
+
+        // Save lightweight snapshot metadata so Saved tab renders instantly on cold boot for any BODS route!
+        state.savedStops.unshift({
+          routeId,
+          dirIdx,
+          stopId,
+          routeNum: route ? route.number : '',
+          routeColor: route ? route.color : '#4f46e5',
+          routeTextColor: route ? route.textColor : '#ffffff',
+          headsign: dir ? dir.headsign : '',
+          headwayMins: dir ? (dir.headwayMins || 15) : 15,
+          stopName: stop ? stop.name : '',
+          indicator: stop ? stop.indicator : '',
+          offsetMins: stop ? (stop.offsetMins || 0) : 0
+        });
         showToast(t('toast_saved'));
       }
       saveBookmarks();
@@ -2665,8 +2405,14 @@
       }
 
       const routeHeaderTitle = document.getElementById('route-header-title');
-      if (routeHeaderTitle && activeRoute) {
-        routeHeaderTitle.textContent = `${activeRoute.number} · ${t('towards')} ${activeRoute.directions[state.directionIdx].headsign}`;
+      if (routeHeaderTitle) {
+        if (activeRoute) {
+          const dir = activeRoute.directions[state.directionIdx] || activeRoute.directions[0];
+          routeHeaderTitle.textContent = `${activeRoute.number} · ${t('towards')} ${dir ? dir.headsign : ''}`;
+        } else if (state.activeRouteId) {
+          const summary = state.bodsRoutesSummary.find(r => r.id === state.activeRouteId);
+          routeHeaderTitle.textContent = summary ? `${summary.number} · ${t('loading_route')}` : t('loading_route');
+        }
       }
 
       document.querySelectorAll('.js-eta-label').forEach(el => {
@@ -2687,7 +2433,7 @@
       });
 
       document.querySelectorAll('.nav-btn').forEach(btn => {
-        const isCurrent = !activeRoute && btn.getAttribute('data-tab') === state.activeTab;
+        const isCurrent = !state.activeRouteId && btn.getAttribute('data-tab') === state.activeTab;
         btn.classList.toggle('accent-nav-active', isCurrent);
         btn.classList.toggle('text-slate-500', !isCurrent);
         btn.classList.toggle('dark:text-slate-400', !isCurrent);
@@ -2737,15 +2483,43 @@
       state.lastRenderedViewKey = currentKey;
     }
 
-    function openRoute(routeId, dirIdx = 0, preselectStopId = null) {
-      const route = getRouteById(routeId);
-      if (!route) return;
+    async function openRoute(routeId, dirIdx = 0, preselectStopId = null) {
       swipeState.openKey = null;
       state.activeRouteId = routeId;
       state.directionIdx = dirIdx;
-      state.selectedStopId = preselectStopId || route.directions[dirIdx].stops[0].id;
+      state.routeLoadError = false;
 
       syncLayoutMode();
+      updateChromeUI();
+
+      let route = getRouteById(routeId);
+      if (!route) {
+        state.loadingRouteId = routeId;
+        state.selectedStopId = null;
+        renderPanel({ preserveScroll: false });
+
+        try {
+          route = await fetchRouteDetail(routeId);
+        } catch (err) {
+          console.error('Route load failed:', err);
+          if (state.activeRouteId === routeId) {
+            state.loadingRouteId = null;
+            state.routeLoadError = true;
+            renderPanel({ preserveScroll: false });
+          }
+          return;
+        }
+        if (state.activeRouteId !== routeId) return; // User navigated away while loading
+        state.loadingRouteId = null;
+      }
+
+      const safeDirIdx = (dirIdx >= 0 && dirIdx < route.directions.length) ? dirIdx : 0;
+      state.directionIdx = safeDirIdx;
+      const dir = route.directions[safeDirIdx];
+      state.selectedStopId = (preselectStopId && dir.stops.some(s => s.id === preselectStopId))
+        ? preselectStopId
+        : (dir.stops[0] ? dir.stops[0].id : null);
+
       updateChromeUI();
       renderPanel({ preserveScroll: false });
 
@@ -2753,9 +2527,9 @@
         ensureMapInitialized();
         if (map) {
           map.invalidateSize({ animate: false });
-          renderRouteOnMap(route, dirIdx, !preselectStopId);
+          renderRouteOnMap(route, safeDirIdx, !preselectStopId);
           if (preselectStopId) {
-            const stop = route.directions[dirIdx].stops.find(s => s.id === preselectStopId);
+            const stop = dir.stops.find(s => s.id === preselectStopId);
             if (stop) flyToStop(stop);
           }
           setTimeout(() => map && map.invalidateSize({ animate: false }), 220);
@@ -2769,13 +2543,19 @@
         }, 70);
       }
 
+      // Start live BODS GPS vehicle polling via Cloudflare Worker + optional TfL live API
+      startLivePolling(route);
       if (route.tflLineId) tryFetchTfLLive(route);
     }
 
     function exitRouteView() {
+      stopLivePolling();
       state.activeRouteId = null;
+      state.loadingRouteId = null;
+      state.routeLoadError = false;
       state.selectedStopId = null;
       if (routeLayerGroup) routeLayerGroup.clearLayers();
+      if (liveBusLayerGroup) liveBusLayerGroup.clearLayers();
       const statusPill = document.getElementById('map-status-pill');
       if (statusPill) statusPill.classList.add('hidden');
 
@@ -2786,9 +2566,10 @@
 
     function flipRouteDirection() {
       const route = getRouteById(state.activeRouteId);
-      if (!route) return;
-      state.directionIdx = state.directionIdx === 0 ? 1 : 0;
-      state.selectedStopId = route.directions[state.directionIdx].stops[0].id;
+      if (!route || route.directions.length < 2) return;
+      state.directionIdx = (state.directionIdx + 1) % route.directions.length;
+      const dir = route.directions[state.directionIdx];
+      state.selectedStopId = dir.stops[0] ? dir.stops[0].id : null;
       updateChromeUI();
       renderRouteOnMap(route, state.directionIdx, true);
       renderPanel({ preserveScroll: false });
@@ -2797,7 +2578,7 @@
     function selectStop(stopId, fromMapPin = false) {
       const route = getRouteById(state.activeRouteId);
       if (!route) return;
-      const dir = route.directions[state.directionIdx];
+      const dir = route.directions[state.directionIdx] || route.directions[0];
       const stop = dir.stops.find(s => s.id === stopId);
       if (!stop) return;
 
@@ -2818,14 +2599,28 @@
       }
     }
 
+    function refreshActiveRouteLive() {
+      const route = getRouteById(state.activeRouteId);
+      if (route) {
+        fetchLiveBusesForRoute(route, true);
+        if (route.tflLineId) tryFetchTfLLive(route);
+      }
+      renderPanel({ preserveScroll: true });
+      showToast(t('refresh_eta'));
+    }
+
     function switchTab(tab) {
       swipeState.openKey = null;
       const changed = state.activeTab !== tab || !!state.activeRouteId;
       state.activeTab = tab;
       if (state.activeRouteId) {
+        stopLivePolling();
         state.activeRouteId = null;
+        state.loadingRouteId = null;
+        state.routeLoadError = false;
         state.selectedStopId = null;
         if (routeLayerGroup) routeLayerGroup.clearLayers();
+        if (liveBusLayerGroup) liveBusLayerGroup.clearLayers();
         const statusPill = document.getElementById('map-status-pill');
         if (statusPill) statusPill.classList.add('hidden');
       }
@@ -2906,7 +2701,7 @@
       }
       showToast(t('toast_locating'));
       navigator.geolocation.getCurrentPosition(
-        pos => {
+        async (pos) => {
           const { latitude: lat, longitude: lng } = pos.coords;
           state.userLocation = { lat, lng };
           if (map) {
@@ -2928,8 +2723,11 @@
             const d = haversineKm(lat, lng, r.lat, r.lng);
             if (d < bestDist) { bestDist = d; best = r; }
           });
-          if (bestDist < 80) state.selectedRegion = best.id;
+          if (bestDist < 80 && state.availableRegions.includes(best.id)) {
+            state.selectedRegion = best.id;
+          }
           showToast(t('toast_located'));
+          await refreshNearbyStops();
           renderPanel({ preserveScroll: false });
         },
         () => {
@@ -2963,22 +2761,10 @@
     }
 
     /**
-     * 13. VIEW A: NEARBY BUSES (Default Full-Screen Home Tab — No Map)
+     * 15. VIEW A: NEARBY BUSES (Default Full-Screen Home Tab — Spatial Grid Powered)
      */
     function renderNearbyHTML() {
-      const refPoint = state.userLocation || { lat: 53.5780, lng: -2.4290 };
-      const allStops = [];
-      UK_ROUTES.forEach(route => {
-        route.directions.forEach((dir, dirIdx) => {
-          dir.stops.forEach(stop => {
-            const distKm = haversineKm(refPoint.lat, refPoint.lng, stop.lat, stop.lng);
-            allStops.push({ route, dir, dirIdx, stop, distKm });
-          });
-        });
-      });
-
-      allStops.sort((a, b) => a.distKm - b.distKm);
-      const nearest = allStops.slice(0, 18);
+      const items = state.nearbyItems;
 
       return `
         <div class="px-4 py-3 shrink-0 border-b theme-border flex items-center justify-between gap-2 max-w-3xl w-full mx-auto">
@@ -2994,30 +2780,36 @@
 
         <div data-scroll-area class="flex-1 min-h-0 overflow-y-auto px-4 py-3">
           <div class="space-y-2.5 max-w-3xl mx-auto">
-            ${nearest.map(({ route, dir, dirIdx, stop, distKm }) => {
-              const nextDep = getDeparturesForStop(route, dirIdx, stop)[0];
-              const distLabel = distKm < 1
-                ? `${Math.round(distKm * 1000)} ${t('distance_m')}`
-                : `${distKm.toFixed(1)} ${t('distance_km')}`;
+            ${state.nearbyLoading && items.length === 0 ? `
+              <div class="py-12 text-center text-sm text-slate-400">${t('loading_nearby')}</div>
+            ` : items.length === 0 ? `
+              <div class="py-12 text-center text-sm text-slate-400">${t('no_routes_found')}</div>
+            ` : items.map(item => {
+              const nextDep = getScheduledDepartures(
+                item.rid, item.d, item.sid, item.off, item.headwayMins || 15, item.hs, ''
+              )[0];
+              const distLabel = item.distKm < 1
+                ? `${Math.round(item.distKm * 1000)} ${t('distance_m')}`
+                : `${item.distKm.toFixed(1)} ${t('distance_km')}`;
 
               return `
-                <button type="button" onclick="openRoute('${route.id}', ${dirIdx}, '${stop.id}')" class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] flex items-center gap-3">
-                  <div style="background:${route.color};color:${route.textColor};" class="w-12 h-11 rounded-xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-sm">
-                    ${route.number}
+                <button type="button" onclick="openRoute('${escapeHtml(item.rid)}', ${item.d}, '${escapeHtml(item.sid)}')" class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] flex items-center gap-3">
+                  <div style="background:${item.col};color:${item.fg};" class="w-12 h-11 rounded-xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-sm px-1 truncate">
+                    ${escapeHtml(item.num)}
                   </div>
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-sm font-bold text-slate-900 dark:text-white truncate">${stop.name}</span>
-                      <span class="theme-muted px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">${stop.indicator}</span>
+                      <span class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(item.sn)}</span>
+                      <span class="theme-muted px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">${escapeHtml(item.ind)}</span>
                     </div>
                     <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      ${t('towards')} ${dir.headsign} · <span class="font-semibold accent-text">${distLabel}</span>
+                      ${t('towards')} ${escapeHtml(item.hs)} · <span class="font-semibold accent-text">${distLabel}</span>
                     </div>
                   </div>
                   <div class="shrink-0 text-right">
                     ${renderEtaDisplayHtml(nextDep)}
-                    <div class="text-[10px] font-semibold mt-0.5 ${nextDep.isLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}">
-                      ${nextDep.isLive ? '● ' + t('live_badge') : t('sched_badge')}
+                    <div class="text-[10px] font-semibold mt-0.5 text-slate-400">
+                      ${t('sched_badge')}
                     </div>
                   </div>
                 </button>
@@ -3029,7 +2821,7 @@
     }
 
     /**
-     * 14. VIEW B: HK-STYLE SMART ROUTE SEARCH (Auto-Disabling Prefix Numpad + Dynamic Letters)
+     * 16. VIEW B: HK-STYLE SMART ROUTE SEARCH (Auto-Disabling Prefix Numpad Fed by BODS prefix_index.json)
      */
     function setSearchMode(mode) {
       if (state.searchMode === mode) {
@@ -3085,7 +2877,7 @@
       const disp = document.getElementById('route-numpad-display');
       if (disp) {
         disp.innerHTML = state.searchQuery
-          ? `<span class="text-slate-900 dark:text-white font-extrabold tracking-wider text-lg">${state.searchQuery}</span>`
+          ? `<span class="text-slate-900 dark:text-white font-extrabold tracking-wider text-lg">${escapeHtml(state.searchQuery)}</span>`
           : `<span class="text-slate-400 font-medium text-xs">${t('route_input_placeholder')}</span>`;
       }
       const clearBtn = document.getElementById('route-numpad-clear-btn');
@@ -3102,7 +2894,7 @@
 
     function getFilteredRoutes() {
       const q = state.searchQuery.trim().toLowerCase();
-      return UK_ROUTES.filter(r => {
+      const matched = state.bodsRoutesSummary.filter(r => {
         if (state.selectedRegion === 'bolton') {
           if (r.subregion !== 'bolton') return false;
         } else if (state.selectedRegion !== 'all' && r.region !== state.selectedRegion) {
@@ -3111,19 +2903,20 @@
         if (!q) return true;
 
         if (state.searchMode === 'route') {
-          return r.number.toLowerCase().startsWith(q);
+          return String(r.number).toLowerCase().startsWith(q);
         }
-
-        const inNumber = r.number.toLowerCase().includes(q);
-        const inOp = r.operator.toLowerCase().includes(q);
-        const inRegion = (r.subregion || '').toLowerCase().includes(q) || r.region.toLowerCase().includes(q);
-        const inDir = r.directions.some(d =>
-          d.headsign.toLowerCase().includes(q) ||
-          d.via.toLowerCase().includes(q) ||
-          d.stops.some(s => s.name.toLowerCase().includes(q))
-        );
-        return inNumber || inOp || inRegion || inDir;
+        return (r.searchBlob || '').includes(q);
       });
+
+      if (q && state.searchMode === 'route') {
+        matched.sort((a, b) => {
+          const aExact = String(a.number).toLowerCase() === q ? 0 : 1;
+          const bExact = String(b.number).toLowerCase() === q ? 0 : 1;
+          if (aExact !== bExact) return aExact - bExact;
+          return naturalRouteSort(a, b);
+        });
+      }
+      return matched;
     }
 
     function renderRouteCardsHTML() {
@@ -3134,34 +2927,42 @@
         return `<div class="py-10 text-center text-sm text-slate-400 dark:text-slate-500">${t('no_routes_found')}</div>`;
       }
 
-      return filtered.map(r => {
-        const outDir = r.directions[0];
-        const inDir = r.directions[1];
+      const totalCount = filtered.length;
+      const visible = filtered.slice(0, BODS_CONFIG.maxRenderedRoutes);
+
+      const cardsHtml = visible.map(r => {
         const isCollision = collisions[r.number] > 1;
-        const regionLabel = r.subregion === 'bolton' ? t('region_bolton') : t('region_' + r.region);
+        const regionKey = r.subregion === 'bolton' ? 'region_bolton' : ('region_' + (r.region || 'other_uk'));
+        const regionLabel = t(regionKey);
 
         return `
-          <button type="button" onclick="openRoute('${r.id}', 0)" class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] flex items-center gap-3">
-            <div style="background:${r.color};color:${r.textColor};" class="w-14 h-11 rounded-xl flex items-center justify-center text-lg font-extrabold tracking-tight shadow-sm shrink-0">
-              ${r.number}
+          <button type="button" onclick="openRoute('${escapeHtml(r.id)}', 0)" class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] flex items-center gap-3">
+            <div style="background:${r.color};color:${r.textColor};" class="w-14 h-11 rounded-xl flex items-center justify-center text-base font-extrabold tracking-tight shadow-sm shrink-0 px-1 truncate">
+              ${escapeHtml(r.number)}
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-1.5 mb-0.5 flex-wrap">
-                <span class="theme-muted text-[11px] font-bold px-2 py-0.5 rounded-md text-slate-700 dark:text-slate-200">${regionLabel}</span>
+                <span class="theme-muted text-[11px] font-bold px-2 py-0.5 rounded-md text-slate-700 dark:text-slate-200">${escapeHtml(regionLabel)}</span>
                 ${isCollision ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">${t('collision_tip')}</span>` : ''}
                 ${r.tflLineId ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">Live</span>` : ''}
               </div>
               <div class="text-sm font-bold text-slate-900 dark:text-white truncate">
-                <span class="text-slate-400 font-medium text-xs mr-1">${t('towards')}</span>${outDir.headsign}
+                <span class="text-slate-400 font-medium text-xs mr-1">${t('towards')}</span>${escapeHtml(r.out)}
               </div>
               <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                ↔ ${inDir ? inDir.headsign : ''} · ${r.operator}
+                ${r.in ? `↔ ${escapeHtml(r.in)} · ` : ''}${escapeHtml(r.operator)}
               </div>
             </div>
             <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
           </button>
         `;
       }).join('');
+
+      const truncatedHtml = totalCount > visible.length
+        ? `<div class="py-3 text-center text-[11px] font-semibold text-slate-400 dark:text-slate-500">${t('routes_truncated_hint').replace('{shown}', visible.length).replace('{total}', totalCount)}</div>`
+        : '';
+
+      return cardsHtml + truncatedHtml;
     }
 
     function renderNumpadInnerHTML() {
@@ -3211,7 +3012,7 @@
     }
 
     function renderRoutesSearchHTML() {
-      const regions = ['all', 'bolton', 'manchester', 'london', 'west_midlands', 'edinburgh', 'bristol'];
+      const regions = state.availableRegions;
       const isRouteMode = state.searchMode === 'route';
 
       return `
@@ -3242,7 +3043,7 @@
               <svg class="w-4 h-4 accent-text absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.25 8.25h15m-16.5 7.5h15m-1.8-13.5l-3.9 19.5m-2.1-19.5l-3.9 19.5"/></svg>
               <div id="route-numpad-display" class="truncate text-base">
                 ${state.searchQuery
-                  ? `<span class="text-slate-900 dark:text-white font-extrabold tracking-wider text-lg">${state.searchQuery}</span>`
+                  ? `<span class="text-slate-900 dark:text-white font-extrabold tracking-wider text-lg">${escapeHtml(state.searchQuery)}</span>`
                   : `<span class="text-slate-400 font-medium text-xs">${t('route_input_placeholder')}</span>`
                 }
               </div>
@@ -3251,7 +3052,7 @@
           ` : `
             <div class="relative w-full">
               <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-              <input id="place-search-input" type="search" enterkeyhint="search" autocomplete="off" value="${state.searchQuery.replace(/"/g, '&quot;')}" oninput="handlePlaceSearchInput(this.value)" placeholder="${t('place_input_placeholder')}" class="theme-card accent-focus-ring border w-full h-11 pl-9 pr-9 rounded-2xl text-base font-medium text-slate-900 dark:text-white placeholder:text-slate-400 placeholder:text-xs" />
+              <input id="place-search-input" type="search" enterkeyhint="search" autocomplete="off" value="${escapeHtml(state.searchQuery)}" oninput="handlePlaceSearchInput(this.value)" placeholder="${t('place_input_placeholder')}" class="theme-card accent-focus-ring border w-full h-11 pl-9 pr-9 rounded-2xl text-base font-medium text-slate-900 dark:text-white placeholder:text-slate-400 placeholder:text-xs" />
               <button id="place-clear-btn" type="button" onclick="clearPlaceSearch()" class="${state.searchQuery ? '' : 'hidden'} theme-muted absolute right-2.5 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center">✕</button>
             </div>
           `}
@@ -3282,13 +3083,39 @@
     }
 
     /**
-     * 15. VIEW C: ROUTE DETAIL & STOP TIMELINE (Clean — No Hint Bar, Map Visible Above)
+     * 17. VIEW C: ROUTE DETAIL & STOP TIMELINE (With Live BODS GPS Vehicle Status)
      */
     function renderRouteDetailHTML() {
+      if (state.loadingRouteId) {
+        return `
+          <div class="flex-1 flex flex-col items-center justify-center px-6 text-center gap-3">
+            <div class="w-8 h-8 rounded-full border-2 border-slate-300 dark:border-slate-600 border-t-indigo-500 animate-spin"></div>
+            <div class="text-sm font-semibold text-slate-500 dark:text-slate-400">${t('loading_route')}</div>
+          </div>
+        `;
+      }
+
       const route = getRouteById(state.activeRouteId);
-      if (!route) return '';
-      const dir = route.directions[state.directionIdx];
+      if (state.routeLoadError || !route) {
+        return `
+          <div class="flex-1 flex flex-col items-center justify-center px-6 text-center gap-3">
+            <div class="text-sm font-semibold text-slate-500 dark:text-slate-400">${t('route_load_error')}</div>
+            <button type="button" onclick="exitRouteView()" class="accent-bg px-4 py-2 rounded-xl text-xs font-bold">${t('tab_routes')}</button>
+          </div>
+        `;
+      }
+
+      const dir = route.directions[state.directionIdx] || route.directions[0];
       const hasTfLLive = route.tflLineId && !!state.tflLiveCache[route.tflLineId];
+      const liveState = state.liveVehiclesByRoute[route.id];
+      const liveCount = liveState && liveState.vehicles ? liveState.vehicles.length : 0;
+      const liveLoading = liveState && liveState.loading && !liveState.fetchedAt;
+
+      const liveStatusBadge = liveLoading
+        ? `<span class="theme-muted px-2 py-0.5 rounded-md text-[10px] font-semibold text-slate-500 dark:text-slate-400">${t('live_buses_loading')}</span>`
+        : liveCount > 0
+          ? `<span class="flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]"><span class="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500"></span>${liveCount} ${t('live_buses_on_route')}</span>`
+          : `<span class="theme-muted px-2 py-0.5 rounded-md text-[10px] font-semibold text-slate-500 dark:text-slate-400">${t('live_buses_none')}</span>`;
 
       return `
         <!-- Sticky Route Summary Bar -->
@@ -3296,31 +3123,36 @@
           <div class="flex items-start justify-between gap-2.5">
             <div class="flex items-center gap-3 min-w-0">
               <div style="background:${route.color};color:${route.textColor};" class="h-11 px-3.5 rounded-xl flex items-center justify-center text-lg font-extrabold shadow-sm shrink-0">
-                ${route.number}
+                ${escapeHtml(route.number)}
               </div>
               <div class="min-w-0">
                 <div class="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                  <span class="text-xs font-medium text-slate-400 mr-1">${t('towards')}</span>${dir.headsign}
+                  <span class="text-xs font-medium text-slate-400 mr-1">${t('towards')}</span>${escapeHtml(dir.headsign)}
                 </div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  ${t('via')} ${dir.via}
-                </div>
+                ${dir.via ? `
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    ${t('via')} ${escapeHtml(dir.via)}
+                  </div>
+                ` : ''}
               </div>
             </div>
 
-            <button type="button" onclick="flipRouteDirection()" class="theme-muted-btn h-9 px-2.5 rounded-xl border text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
-              <span>${t('flip_dir')}</span>
-            </button>
+            ${route.directions.length > 1 ? `
+              <button type="button" onclick="flipRouteDirection()" class="theme-muted-btn h-9 px-2.5 rounded-xl border text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
+                <span>${t('flip_dir')}</span>
+              </button>
+            ` : ''}
           </div>
 
-          <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <div class="flex items-center gap-2 truncate">
-              <span class="truncate">${route.operator}</span>
+          <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
+            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <span class="truncate max-w-[160px]">${escapeHtml(route.operator)}</span>
               <span>· ${dir.stops.length} ${t('stops_count')}</span>
+              ${liveStatusBadge}
               ${hasTfLLive ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">${t('tfl_live_tag')}</span>` : ''}
             </div>
-            <button type="button" onclick="renderPanel({ preserveScroll: true }); showToast('${t('refresh_eta')}')" class="accent-text font-semibold shrink-0 ml-2">${t('refresh_eta')}</button>
+            <button type="button" onclick="refreshActiveRouteLive()" class="accent-text font-bold shrink-0">${t('refresh_eta')}</button>
           </div>
         </div>
 
@@ -3332,7 +3164,7 @@
             const departures = isSelected ? getDeparturesForStop(route, state.directionIdx, stop) : [];
 
             return `
-              <div id="stop-card-${stop.id}" onclick="selectStop('${stop.id}', false)" class="rounded-2xl border transition cursor-pointer ${isSelected ? 'accent-soft-bg accent-border shadow-sm' : 'theme-card theme-card-interactive'}">
+              <div id="stop-card-${escapeHtml(stop.id)}" onclick="selectStop('${escapeHtml(stop.id)}', false)" class="rounded-2xl border transition cursor-pointer ${isSelected ? 'accent-soft-bg accent-border shadow-sm' : 'theme-card theme-card-interactive'}">
                 <div class="flex items-center gap-3 p-3">
                   <div class="flex flex-col items-center shrink-0 w-7">
                     <div class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold ${isSelected ? 'accent-bg shadow' : 'theme-muted text-slate-600 dark:text-slate-300'}">
@@ -3342,12 +3174,12 @@
 
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="text-sm font-bold text-slate-900 dark:text-white leading-snug">${stop.name}</span>
-                      <span class="theme-muted px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide text-slate-700 dark:text-slate-200">${stop.indicator}</span>
+                      <span class="text-sm font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(stop.name)}</span>
+                      <span class="theme-muted px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide text-slate-700 dark:text-slate-200">${escapeHtml(stop.indicator)}</span>
                     </div>
                   </div>
 
-                  <button type="button" onclick="toggleBookmark('${route.id}', ${state.directionIdx}, '${stop.id}', event)" class="h-9 w-9 rounded-full flex items-center justify-center shrink-0 hover:bg-black/5 dark:hover:bg-white/10 transition ${saved ? 'text-amber-500' : 'text-slate-300 dark:text-slate-600'}" aria-label="Save stop">
+                  <button type="button" onclick="toggleBookmark('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)" class="h-9 w-9 rounded-full flex items-center justify-center shrink-0 hover:bg-black/5 dark:hover:bg-white/10 transition ${saved ? 'text-amber-500' : 'text-slate-300 dark:text-slate-600'}" aria-label="Save stop">
                     <svg class="w-5 h-5" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z"/></svg>
                   </button>
                 </div>
@@ -3358,11 +3190,11 @@
                       <div class="theme-elevated flex items-center justify-between py-1.5 px-2.5 rounded-xl border">
                         <div class="flex items-center gap-2 min-w-0">
                           ${dep.isLive
-                            ? `<span class="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0"><span class="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500"></span>${t('live_badge')}</span>`
+                            ? `<span class="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0"><span class="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500"></span>${dep.fromBodsGps ? t('live_gps_badge') : t('live_badge')}${dep.vehicleRef ? ' #' + escapeHtml(dep.vehicleRef) : ''}</span>`
                             : `<span class="theme-muted px-1.5 py-0.5 rounded-md text-slate-500 dark:text-slate-400 text-[10px] font-semibold shrink-0">${t('sched_badge')}</span>`
                           }
                           <span class="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
-                            ${dep.isShort ? `<span class="text-amber-600 dark:text-amber-400 font-bold">${t('short_working')}</span> ` : ''}${dep.destination}
+                            ${dep.isShort ? `<span class="text-amber-600 dark:text-amber-400 font-bold">${t('short_working')}</span> ` : ''}${escapeHtml(dep.destination)}
                           </span>
                         </div>
                         <div class="shrink-0 pl-2">
@@ -3380,7 +3212,7 @@
     }
 
     /**
-     * 16. VIEW D: SAVED / FAVOURITE STOPS DASHBOARD (With iOS Swipe-Left-to-Delete)
+     * 18. VIEW D: SAVED / FAVOURITE STOPS DASHBOARD (Cold-Start Snapshot Safe + iOS Swipe-to-Delete)
      */
     function renderSavedHTML() {
       if (state.savedStops.length === 0) {
@@ -3404,34 +3236,45 @@
         <div data-scroll-area class="flex-1 min-h-0 overflow-y-auto px-4 py-3">
           <div class="space-y-2.5 max-w-3xl mx-auto">
             ${state.savedStops.map(item => {
-              const route = getRouteById(item.routeId);
-              if (!route) return '';
-              const dir = route.directions[item.dirIdx];
+              const cachedRoute = getRouteById(item.routeId);
+              const dir = cachedRoute && (cachedRoute.directions[item.dirIdx] || cachedRoute.directions[0]);
               const stop = dir && dir.stops.find(s => s.id === item.stopId);
-              if (!stop) return '';
-              const deps = getDeparturesForStop(route, item.dirIdx, stop);
-              const swipeKey = `${route.id}|${item.dirIdx}|${stop.id}`;
+
+              const routeNum = (cachedRoute && cachedRoute.number) || item.routeNum;
+              const routeColor = (cachedRoute && cachedRoute.color) || item.routeColor || '#4f46e5';
+              const routeTextColor = (cachedRoute && cachedRoute.textColor) || item.routeTextColor || '#ffffff';
+              const headsign = (dir && dir.headsign) || item.headsign || '';
+              const stopName = (stop && stop.name) || item.stopName;
+              const indicator = (stop && stop.indicator) || item.indicator || '';
+
+              if (!routeNum || !stopName) return '';
+
+              const deps = (cachedRoute && stop)
+                ? getDeparturesForStop(cachedRoute, item.dirIdx, stop)
+                : getScheduledDepartures(item.routeId, item.dirIdx, item.stopId, item.offsetMins || 0, item.headwayMins || 15, headsign, '');
+
+              const swipeKey = `${item.routeId}|${item.dirIdx}|${item.stopId}`;
 
               return `
                 <div class="relative overflow-hidden rounded-2xl bg-red-500 shadow-sm">
                   <!-- Red iOS Delete Action Behind Card -->
-                  <button type="button" onclick="deleteSavedStop('${route.id}', ${item.dirIdx}, '${stop.id}', event)" style="width:${SWIPE_DELETE_WIDTH}px" class="swipe-delete-btn absolute inset-y-0 right-0 bg-red-500 active:bg-red-600 text-white font-bold text-sm flex flex-col items-center justify-center gap-0.5 transition-colors">
+                  <button type="button" onclick="deleteSavedStop('${escapeHtml(item.routeId)}', ${item.dirIdx}, '${escapeHtml(item.stopId)}', event)" style="width:${SWIPE_DELETE_WIDTH}px" class="swipe-delete-btn absolute inset-y-0 right-0 bg-red-500 active:bg-red-600 text-white font-bold text-sm flex flex-col items-center justify-center gap-0.5 transition-colors">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
                     <span class="text-xs font-bold">${t('delete_btn')}</span>
                   </button>
 
                   <!-- Swipeable Foreground Card -->
-                  <div data-swipe-key="${swipeKey}" onclick="handleSavedCardClick('${route.id}', ${item.dirIdx}, '${stop.id}')" class="swipe-card-fg theme-card theme-card-interactive relative z-10 p-3.5 rounded-2xl border cursor-pointer">
+                  <div data-swipe-key="${escapeHtml(swipeKey)}" onclick="handleSavedCardClick('${escapeHtml(item.routeId)}', ${item.dirIdx}, '${escapeHtml(item.stopId)}')" class="swipe-card-fg theme-card theme-card-interactive relative z-10 p-3.5 rounded-2xl border cursor-pointer">
                     <div class="flex items-center gap-3">
-                      <div style="background:${route.color};color:${route.textColor};" class="w-12 h-11 rounded-xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-sm">
-                        ${route.number}
+                      <div style="background:${routeColor};color:${routeTextColor};" class="w-12 h-11 rounded-xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-sm px-1 truncate">
+                        ${escapeHtml(routeNum)}
                       </div>
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-1.5">
-                          <span class="text-sm font-bold text-slate-900 dark:text-white truncate">${stop.name}</span>
-                          <span class="theme-muted px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">${stop.indicator}</span>
+                          <span class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(stopName)}</span>
+                          <span class="theme-muted px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">${escapeHtml(indicator)}</span>
                         </div>
-                        <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${t('towards')} ${dir.headsign}</div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${t('towards')} ${escapeHtml(headsign)}</div>
                       </div>
                       <div class="shrink-0 text-right">
                         ${renderEtaDisplayHtml(deps[0])}
@@ -3450,7 +3293,7 @@
     }
 
     /**
-     * 17. VIEW E: SETTINGS (ETA Mode, Bilingual Toggle, Appearance, 7 Full-Surface Themes, Pure OSM, PWA Guide)
+     * 19. VIEW E: SETTINGS (ETA Mode, Bilingual Toggle, Appearance, 7 Full-Surface Themes, BODS Status, Pure OSM, PWA Guide)
      */
     function renderSettingsHTML() {
       const segBtn = (active) => active
@@ -3518,7 +3361,6 @@
 
                   return `
                     <button type="button" onclick="setColorTheme('${id}')" class="p-3 rounded-2xl border flex items-center gap-2.5 text-left transition active:scale-[0.98] ${active ? 'accent-soft-bg accent-border shadow-sm' : 'theme-card theme-card-interactive'}">
-                      <!-- Dual-Tone Swatch: Background Surface + Accent Accent -->
                       <span class="relative h-9 w-9 rounded-full shrink-0 border shadow-inner overflow-hidden flex" style="background:${pal.page};border-color:${pal.border};">
                         <span class="w-1/2 h-full" style="background:${pal.page};"></span>
                         <span class="w-1/2 h-full" style="background:${pal.accent};"></span>
@@ -3541,7 +3383,30 @@
               </div>
             </div>
 
-            <!-- 5. Pure OpenStreetMap Status & Night Filter -->
+            <!-- 5. BODS & Cloudflare Live GPS Connection Status -->
+            <div class="space-y-2">
+              <label class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${t('bods_status_label')}</label>
+              <div class="theme-card p-3.5 rounded-2xl border space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-sm font-bold text-slate-900 dark:text-white">
+                    ${state.bodsConnected ? t('bods_mode_live') : t('bods_mode_fallback')}
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${state.bodsConnected ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'}">
+                    ${state.bodsConnected ? 'LIVE' : 'DEMO'}
+                  </span>
+                </div>
+                <div class="text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between">
+                  <span>${t('bods_routes_indexed')}</span>
+                  <span class="font-extrabold tabular-nums accent-text">${RoutePrefixIndex.getCount().toLocaleString()}</span>
+                </div>
+                <div class="pt-2 border-t theme-border space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div class="truncate"><strong>${t('bods_worker_label')}:</strong> ${BODS_CONFIG.liveWorkerUrl.replace('https://', '')}</div>
+                  <div>${t('bods_ghost_filter_desc')}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 6. Pure OpenStreetMap Status & Night Filter -->
             <div class="space-y-2">
               <label class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${t('map_style_label')}</label>
               <div class="theme-card p-3.5 rounded-2xl border space-y-2.5">
@@ -3561,7 +3426,7 @@
               </div>
             </div>
 
-            <!-- 6. Add to Home Screen Guide Button -->
+            <!-- 7. Add to Home Screen Guide Button -->
             <button type="button" onclick="openPwaModal()" class="accent-bg-grad w-full p-4 rounded-2xl font-bold text-sm active:scale-[0.99] transition flex items-center justify-between">
               <span class="text-left pr-2">${t('pwa_btn')}</span>
               <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3"/></svg>
@@ -3576,7 +3441,7 @@
     }
 
     /**
-     * 18. DRAGGABLE SPLIT-SCREEN HANDLE (Active in Route View Only)
+     * 20. DRAGGABLE SPLIT-SCREEN HANDLE (Active in Route View Only)
      */
     function initDraggableSplitter() {
       const handle = document.getElementById('sheet-drag-handle');
@@ -3612,7 +3477,7 @@
     }
 
     /**
-     * 19. BOOTSTRAP APPLICATION
+     * 21. BOOTSTRAP APPLICATION
      */
     window.addEventListener('DOMContentLoaded', () => {
       try {
@@ -3620,8 +3485,12 @@
         applyTheme();
         syncLayoutMode();
         initDraggableSplitter();
+        refreshNearbyFromFallback();
         updateChromeUI();
         renderPanel({ preserveScroll: false });
+
+        // Connect to live GitHub Pages BODS data (Prefix Index + Routes + Spatial Grid)
+        bootstrapBodsData();
 
         if (window.matchMedia) {
           window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -3632,7 +3501,7 @@
           });
         }
 
-        // Refresh live ETA displays every 20 seconds (preserves scroll position; skips while dragging a swipe card)
+        // Refresh ETA countdowns every 20 seconds (preserves scroll position; skips while dragging swipe cards)
         state.etaTickTimer = setInterval(() => {
           if (swipeState.dragging) return;
           if (state.activeRouteId || state.activeTab === 'saved' || state.activeTab === 'nearby') {
