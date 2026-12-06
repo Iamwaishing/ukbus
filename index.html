@@ -2,7 +2,7 @@
 <html lang="zh-HK" class="h-full antialiased">
 <head>
   <meta charset="UTF-8" />
-  <!-- iOS Standalone & Liquid Glass Viewport Cover -->
+  <!-- iOS Standalone & Safe Area Viewport Cover -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -34,7 +34,7 @@
     };
   </script>
 
-  <!-- Essential CSS: Full-Surface Preset Themes, No-Zoom UI Lock, True iOS Liquid Glass + Android Safe Cushion, Pure OSM Night Filter, Smart Numpad & Swipe-to-Delete -->
+  <!-- Essential CSS: Full-Surface Preset Themes, Safe-Area Top Header, Pure OSM Night Filter, Smooth Numpad Drawer & Seamless Swipe-to-Delete -->
   <style>
     :root {
       --sat: env(safe-area-inset-top, 0px);
@@ -42,7 +42,6 @@
       --sal: env(safe-area-inset-left, 0px);
       --sar: env(safe-area-inset-right, 0px);
       --key-h: 52px;
-      --header-clearance: calc(var(--sat) + 64px);
 
       /* Full-Surface Theme Tokens (Dynamically updated by JS for Light/Dark x 7 Presets) */
       --surface-page: #f3f5fc;
@@ -52,13 +51,13 @@
       --surface-muted: #e6ebf7;
       --surface-muted-hover: #d9e1f4;
       --surface-border: rgba(79, 95, 145, 0.16);
-      --surface-header: rgba(243, 245, 252, 0.56);
-      --surface-nav: rgba(255, 255, 255, 0.82);
+      --surface-header: #f3f5fc;
+      --surface-nav: rgba(255, 255, 255, 0.90);
       --surface-numpad: #e9eef9;
       --surface-key: #ffffff;
       --surface-key-action: #dae2f4;
-      --surface-glass: rgba(247, 249, 255, 0.62);
-      --surface-glass-border: rgba(255, 255, 255, 0.68);
+      --surface-glass: rgba(247, 249, 255, 0.72);
+      --surface-glass-border: rgba(255, 255, 255, 0.72);
       --surface-scrim-rgb: 243, 245, 252;
 
       --accent: #4f46e5;
@@ -191,65 +190,39 @@
       filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) saturate(85%);
     }
 
-    /* True iOS Liquid Glass Floating Pill Aesthetic */
+    /* Floating Glass Pill Aesthetic (for Map Controls & Toast) */
     .liquid-glass {
       background: var(--surface-glass);
-      backdrop-filter: blur(26px) saturate(210%);
-      -webkit-backdrop-filter: blur(26px) saturate(210%);
+      backdrop-filter: blur(22px) saturate(190%);
+      -webkit-backdrop-filter: blur(22px) saturate(190%);
       border: 1px solid var(--surface-glass-border);
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.62);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.58);
     }
     .dark .liquid-glass {
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     }
 
-    /* True Floating Translucent Liquid Glass Header (Content Glides Underneath!) */
-    .liquid-glass-header {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 620;
-      background: linear-gradient(
-        to bottom,
-        rgba(var(--surface-scrim-rgb), 0.72) 0%,
-        var(--surface-header) 100%
-      );
-      border-bottom: 1px solid var(--surface-glass-border);
-      backdrop-filter: blur(28px) saturate(215%);
-      -webkit-backdrop-filter: blur(28px) saturate(215%);
-      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08), inset 0 -0.5px 0 rgba(255, 255, 255, 0.45);
-      padding-top: calc(var(--sat) + 10px);
-    }
-    .dark .liquid-glass-header {
-      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 -0.5px 0 rgba(255, 255, 255, 0.14);
-    }
-
-    .liquid-glass-pill-btn {
-      background: var(--surface-glass);
-      border: 1px solid var(--surface-glass-border);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 8px rgba(15, 23, 42, 0.06);
-    }
-    .dark .liquid-glass-pill-btn {
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.30);
-    }
-
-    .header-safe-pad {
-      padding-top: var(--header-clearance);
+    /* Clean Safe-Area Top Header (Dedicated Status Bar / Dynamic Island Cushion) */
+    .safe-top-header {
+      background-color: var(--surface-header);
+      border-bottom: 1px solid var(--surface-border);
+      padding-top: calc(var(--sat) + 14px);
+      padding-bottom: 12px;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
     }
 
     .ios-top-scrim {
-      height: calc(var(--sat) + 56px);
+      height: calc(var(--sat) + 64px);
       background: linear-gradient(
         to bottom,
-        rgba(var(--surface-scrim-rgb), 0.80) 0%,
-        rgba(var(--surface-scrim-rgb), 0.36) 55%,
+        rgba(var(--surface-scrim-rgb), 0.84) 0%,
+        rgba(var(--surface-scrim-rgb), 0.36) 58%,
         rgba(var(--surface-scrim-rgb), 0) 100%
       );
     }
 
     .safe-top-offset {
-      top: calc(var(--sat) + 10px);
+      top: calc(var(--sat) + 14px);
     }
 
     .safe-bottom-nav {
@@ -261,7 +234,7 @@
       }
     }
 
-    /* Smart Numpad Sizing */
+    /* Smart Numpad Sizing & Smooth Drawer Animation */
     .numpad-key {
       height: var(--key-h);
     }
@@ -275,8 +248,46 @@
       box-shadow: none !important;
     }
 
-    /* iOS-Style Swipe-to-Delete Foreground Card Transition */
+    .numpad-drawer {
+      display: grid;
+      grid-template-rows: 1fr;
+      opacity: 1;
+      transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    .numpad-drawer.is-collapsed {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .numpad-drawer-inner {
+      overflow: hidden;
+      min-height: 0;
+      transform: translateY(0);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .numpad-drawer.is-collapsed .numpad-drawer-inner {
+      transform: translateY(16px);
+    }
+
+    /* Seamless Connected iOS-Style Swipe-to-Delete Row */
+    .swipe-row-shell {
+      position: relative;
+      overflow: hidden;
+      border-radius: 1rem;
+      border: 1px solid var(--surface-border);
+      background-color: var(--surface-card);
+    }
+    .swipe-delete-btn {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease;
+    }
+    .swipe-row-shell.is-swipe-visible .swipe-delete-btn {
+      opacity: 1;
+      pointer-events: auto;
+    }
     .swipe-card-fg {
+      background-color: var(--surface-card);
       will-change: transform;
       touch-action: pan-y;
     }
@@ -350,10 +361,10 @@
     <section id="map-section" class="hidden relative w-full h-[38%] lg:h-full lg:flex-1 shrink-0 transition-[height] duration-150 ease-out">
       <div id="map" class="w-full h-full z-0"></div>
 
-      <!-- iOS Liquid Glass Top Gradient Scrim -->
+      <!-- Top Safe-Area Gradient Scrim for Map Controls -->
       <div class="ios-top-scrim pointer-events-none fixed lg:absolute top-0 left-0 right-0 z-[500]"></div>
 
-      <!-- Floating Top Liquid Glass Controls (Route View Only) -->
+      <!-- Floating Top Controls (Route View Only) -->
       <header class="safe-top-offset fixed lg:absolute left-3 right-3 z-[600] flex items-center justify-between gap-2 pointer-events-none">
         <div class="flex items-center gap-2 pointer-events-auto min-w-0">
           <button id="btn-back" type="button" onclick="exitRouteView()" class="liquid-glass h-10 w-10 rounded-full flex items-center justify-center text-slate-800 dark:text-white active:scale-95 transition shrink-0" aria-label="Back">
@@ -395,8 +406,8 @@
     <!-- ==================== MAIN SHEET / FULL-SCREEN PANEL ==================== -->
     <section id="sheet-section" class="relative flex flex-col flex-1 w-full min-h-0 overflow-hidden theme-page z-[580]">
 
-      <!-- Floating Translucent iOS Liquid Glass Top Bar (Main 4 Tabs) -->
-      <header id="main-top-bar" class="liquid-glass-header px-4 pb-2.5 flex items-center justify-between gap-2">
+      <!-- Clean Safe-Area Top Bar (Dedicated Top Cushion for Dynamic Island & Status Bar) -->
+      <header id="main-top-bar" class="safe-top-header shrink-0 px-4 flex items-center justify-between gap-2 z-20">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="accent-bg flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold shadow-sm transition-colors">UK</span>
           <div class="flex items-center gap-1.5 min-w-0">
@@ -406,12 +417,12 @@
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="cycleEtaMode()" class="liquid-glass-pill-btn h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 active:scale-95 transition" title="Switch ETA Mode">
+          <button type="button" onclick="cycleEtaMode()" class="theme-muted-btn h-9 px-3 rounded-full border flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 active:scale-95 transition" title="Switch ETA Mode">
             <svg class="w-3.5 h-3.5 accent-text shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             <span class="js-eta-label whitespace-nowrap">倒數+時間</span>
           </button>
 
-          <button type="button" onclick="toggleLanguage()" class="js-lang-btn liquid-glass-pill-btn h-9 px-3 rounded-full text-xs font-bold text-slate-800 dark:text-slate-100 active:scale-95 transition">
+          <button type="button" onclick="toggleLanguage()" class="js-lang-btn theme-muted-btn h-9 px-3 rounded-full border text-xs font-bold text-slate-800 dark:text-slate-100 active:scale-95 transition">
             EN
           </button>
         </div>
@@ -454,7 +465,7 @@
     </section>
   </div>
 
-  <!-- Floating Liquid Glass Toast Notification -->
+  <!-- Floating Toast Notification -->
   <div id="toast" class="pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-28 z-[1000] opacity-0 translate-y-3 transition-all duration-300">
     <div class="liquid-glass px-4 py-2.5 rounded-full text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 whitespace-nowrap">
       <span class="accent-dot h-2 w-2 rounded-full"></span>
@@ -470,7 +481,7 @@
         <button type="button" onclick="closePwaModal()" class="theme-muted h-8 w-8 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300">✕</button>
       </div>
       <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed" data-i18n="pwa_modal_desc">
-        本網頁支援 PWA 全螢幕模式，並已為 iOS Liquid Glass 狀態欄、動態島及底部 Home Bar 預留安全區。
+        本網頁支援 PWA 全螢幕模式，並已為 iOS 動態島、頂部狀態欄及底部 Home Bar 預留安全區。
       </p>
       <div class="space-y-2.5 text-sm">
         <div class="theme-muted p-3.5 rounded-2xl border">
@@ -598,7 +609,7 @@
         theme_light: '淺色',
         theme_dark: '深色',
         color_theme_label: '全介面配色主題',
-        color_theme_hint: '同步更改背景、卡片、鍵盤、頂部毛玻璃及重點顏色',
+        color_theme_hint: '同步更改背景、卡片、鍵盤、頂部欄及重點顏色',
         palette_indigo: '經典靛藍',
         palette_amber: '曼城蜜蜂黃',
         palette_sky: '海洋天藍',
@@ -624,9 +635,9 @@
         loading_route: '載入路線資料中...',
         route_load_error: '無法載入該路線資料，請稍後再試',
         routes_truncated_hint: '僅顯示前 {shown} 條（共 {total} 條），請用下方鍵盤輸入號碼快速篩選',
-        pwa_btn: '加入主畫面安裝教學 (iOS Liquid Glass 支援)',
+        pwa_btn: '加入主畫面安裝教學 (iOS 安全區支援)',
         pwa_modal_title: '加入主畫面（App 模式）',
-        pwa_modal_desc: '本網頁支援 PWA 全螢幕模式，並已針對 iOS Liquid Glass 頂部狀態欄、動態島及底部 Home Bar 做好安全區適配。',
+        pwa_modal_desc: '本網頁支援 PWA 全螢幕模式，並已針對 iOS 動態島、頂部狀態欄及底部 Home Bar 做好安全區適配。',
         pwa_ios_steps: '1. 撳底部「分享」圖示 (方格加向上箭嘴)<br/>2. 向下碌並揀「加入主畫面」(Add to Home Screen)<br/>3. 撳右上角「新增」即可像原生 App 咁用',
         pwa_android_steps: '1. 撳右上角選單 (⋮)<br/>2. 揀「安裝應用程式」或「加到主畫面」',
         btn_got_it: '明白',
@@ -666,6 +677,15 @@
         loading_timetable: '讀取時間表中...',
         bus_plate_prefix: '車牌',
         bus_fleet_prefix: '車隊',
+        ind_platform: '月台',
+        ind_stop_pos: '站位',
+        ind_direction: '方向：',
+        ind_location: '位置：',
+        ind_info: '備註：',
+        ind_terminus: '總站',
+        ind_arrival: '落客站',
+        ind_departure: '上客站',
+        ind_entrance: '入口',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
@@ -709,7 +729,7 @@
         theme_light: 'Light',
         theme_dark: 'Dark',
         color_theme_label: 'Colour Theme (Full Interface)',
-        color_theme_hint: 'Updates background, cards, keypad, Liquid Glass & accent tones together',
+        color_theme_hint: 'Updates background, cards, keypad, header & accent tones together',
         palette_indigo: 'Classic Indigo',
         palette_amber: 'Bee Amber',
         palette_sky: 'Ocean Sky',
@@ -735,9 +755,9 @@
         loading_route: 'Loading route stops...',
         route_load_error: 'Unable to load route data. Please try again.',
         routes_truncated_hint: 'Showing first {shown} of {total} routes — use keypad below to filter',
-        pwa_btn: 'Add to Home Screen Guide (iOS Liquid Glass Ready)',
+        pwa_btn: 'Add to Home Screen Guide (iOS Safe-Area Ready)',
         pwa_modal_title: 'Add to Home Screen (PWA)',
-        pwa_modal_desc: 'Install as a standalone web app with full iOS Liquid Glass safe-area & Home Bar cushion support.',
+        pwa_modal_desc: 'Install as a standalone web app with full iOS Dynamic Island, status bar & Home Bar safe-area support.',
         pwa_ios_steps: '1. Tap the Share button in Safari<br/>2. Scroll down and tap "Add to Home Screen"<br/>3. Tap "Add" for full-screen native experience',
         pwa_android_steps: '1. Tap browser menu (⋮)<br/>2. Select "Install app" or "Add to Home screen"',
         btn_got_it: 'Got it',
@@ -777,12 +797,21 @@
         loading_timetable: 'Loading timetable...',
         bus_plate_prefix: 'Reg',
         bus_fleet_prefix: 'Fleet',
+        ind_platform: 'Stand',
+        ind_stop_pos: 'Stop',
+        ind_direction: 'Direction: ',
+        ind_location: 'Location: ',
+        ind_info: 'Info: ',
+        ind_terminus: 'Terminus',
+        ind_arrival: 'Arrival Stop',
+        ind_departure: 'Departure Stop',
+        ind_entrance: 'Entrance',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
 
     /**
-     * 4. CURATED FULL-SURFACE COLOUR THEMES (7 Light + Dark Coordinated Palettes with Translucent Liquid Glass Header)
+     * 4. CURATED FULL-SURFACE COLOUR THEMES (7 Light + Dark Coordinated Palettes)
      */
     const COLOR_THEMES = {
       indigo: {
@@ -791,9 +820,9 @@
         light: {
           page: '#f3f5fc', card: '#ffffff', cardHover: '#eaf0fb', elevated: '#ffffff',
           muted: '#e6ebf7', mutedHover: '#d9e1f4', border: 'rgba(79, 95, 145, 0.16)',
-          header: 'rgba(243, 245, 252, 0.56)', nav: 'rgba(255, 255, 255, 0.84)',
+          header: '#f3f5fc', nav: 'rgba(255, 255, 255, 0.90)',
           numpad: '#e9eef9', key: '#ffffff', keyAction: '#dae2f4',
-          glass: 'rgba(247, 249, 255, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
+          glass: 'rgba(247, 249, 255, 0.76)', glassBorder: 'rgba(255, 255, 255, 0.72)',
           scrimRgb: '243, 245, 252',
           accent: '#4f46e5', accentHover: '#3730a3', accentFg: '#ffffff', accentText: '#4338ca',
           accentSoft: 'rgba(79, 70, 229, 0.11)', accentBorder: 'rgba(79, 70, 229, 0.34)',
@@ -802,9 +831,9 @@
         dark: {
           page: '#0b1020', card: '#131b32', cardHover: '#1a2544', elevated: '#1b2645',
           muted: '#17203a', mutedHover: '#212d4f', border: 'rgba(148, 163, 214, 0.15)',
-          header: 'rgba(11, 16, 32, 0.54)', nav: 'rgba(15, 22, 42, 0.86)',
+          header: '#0b1020', nav: 'rgba(15, 22, 42, 0.92)',
           numpad: '#090e1c', key: '#192340', keyAction: '#233054',
-          glass: 'rgba(18, 27, 54, 0.58)', glassBorder: 'rgba(165, 180, 252, 0.22)',
+          glass: 'rgba(18, 27, 54, 0.74)', glassBorder: 'rgba(165, 180, 252, 0.22)',
           scrimRgb: '11, 16, 32',
           accent: '#6366f1', accentHover: '#4f46e5', accentFg: '#ffffff', accentText: '#a5b4fc',
           accentSoft: 'rgba(129, 140, 248, 0.18)', accentBorder: 'rgba(129, 140, 248, 0.38)',
@@ -817,9 +846,9 @@
         light: {
           page: '#fdf8eb', card: '#fffdf7', cardHover: '#f9efd6', elevated: '#ffffff',
           muted: '#f5ebd1', mutedHover: '#ecddb8', border: 'rgba(161, 120, 42, 0.18)',
-          header: 'rgba(253, 248, 235, 0.58)', nav: 'rgba(255, 252, 244, 0.86)',
+          header: '#fdf8eb', nav: 'rgba(255, 252, 244, 0.92)',
           numpad: '#f6edd5', key: '#fffdf7', keyAction: '#ebdcb6',
-          glass: 'rgba(255, 251, 240, 0.64)', glassBorder: 'rgba(255, 255, 255, 0.72)',
+          glass: 'rgba(255, 251, 240, 0.78)', glassBorder: 'rgba(255, 255, 255, 0.74)',
           scrimRgb: '253, 248, 235',
           accent: '#eab308', accentHover: '#ca8a04', accentFg: '#111827', accentText: '#a16207',
           accentSoft: 'rgba(234, 179, 8, 0.16)', accentBorder: 'rgba(202, 138, 4, 0.40)',
@@ -828,9 +857,9 @@
         dark: {
           page: '#17130a', card: '#231d10', cardHover: '#2e2615', elevated: '#312817',
           muted: '#292213', mutedHover: '#362d1a', border: 'rgba(250, 204, 21, 0.15)',
-          header: 'rgba(23, 19, 10, 0.56)', nav: 'rgba(29, 24, 13, 0.86)',
+          header: '#17130a', nav: 'rgba(29, 24, 13, 0.92)',
           numpad: '#120f08', key: '#2a2213', keyAction: '#3a301c',
-          glass: 'rgba(35, 28, 15, 0.60)', glassBorder: 'rgba(250, 204, 21, 0.22)',
+          glass: 'rgba(35, 28, 15, 0.76)', glassBorder: 'rgba(250, 204, 21, 0.22)',
           scrimRgb: '23, 19, 10',
           accent: '#facc15', accentHover: '#eab308', accentFg: '#111827', accentText: '#fde047',
           accentSoft: 'rgba(250, 204, 21, 0.17)', accentBorder: 'rgba(250, 204, 21, 0.38)',
@@ -843,9 +872,9 @@
         light: {
           page: '#eff7fd', card: '#ffffff', cardHover: '#e3f1fb', elevated: '#ffffff',
           muted: '#e0effa', mutedHover: '#cfe6f7', border: 'rgba(14, 116, 176, 0.16)',
-          header: 'rgba(239, 247, 253, 0.56)', nav: 'rgba(252, 254, 255, 0.84)',
+          header: '#eff7fd', nav: 'rgba(252, 254, 255, 0.90)',
           numpad: '#e3f0fa', key: '#ffffff', keyAction: '#cfe4f5',
-          glass: 'rgba(244, 250, 255, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
+          glass: 'rgba(244, 250, 255, 0.76)', glassBorder: 'rgba(255, 255, 255, 0.72)',
           scrimRgb: '239, 247, 253',
           accent: '#0284c7', accentHover: '#0369a1', accentFg: '#ffffff', accentText: '#0369a1',
           accentSoft: 'rgba(2, 132, 199, 0.12)', accentBorder: 'rgba(2, 132, 199, 0.36)',
@@ -854,9 +883,9 @@
         dark: {
           page: '#071522', card: '#0f2236', cardHover: '#152f4a', elevated: '#173350',
           muted: '#12283f', mutedHover: '#1b3857', border: 'rgba(125, 211, 252, 0.15)',
-          header: 'rgba(7, 21, 34, 0.54)', nav: 'rgba(11, 27, 43, 0.86)',
+          header: '#071522', nav: 'rgba(11, 27, 43, 0.92)',
           numpad: '#06111c', key: '#132b42', keyAction: '#1c3b59',
-          glass: 'rgba(14, 34, 54, 0.58)', glassBorder: 'rgba(125, 211, 252, 0.22)',
+          glass: 'rgba(14, 34, 54, 0.74)', glassBorder: 'rgba(125, 211, 252, 0.22)',
           scrimRgb: '7, 21, 34',
           accent: '#0ea5e9', accentHover: '#0284c7', accentFg: '#ffffff', accentText: '#7dd3fc',
           accentSoft: 'rgba(56, 189, 248, 0.18)', accentBorder: 'rgba(56, 189, 248, 0.38)',
@@ -869,9 +898,9 @@
         light: {
           page: '#eff9f3', card: '#ffffff', cardHover: '#e1f3e9', elevated: '#ffffff',
           muted: '#dff1e7', mutedHover: '#cde8da', border: 'rgba(16, 120, 82, 0.16)',
-          header: 'rgba(239, 249, 243, 0.56)', nav: 'rgba(252, 255, 253, 0.84)',
+          header: '#eff9f3', nav: 'rgba(252, 255, 253, 0.90)',
           numpad: '#e2f2e9', key: '#ffffff', keyAction: '#cde6d8',
-          glass: 'rgba(244, 252, 247, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
+          glass: 'rgba(244, 252, 247, 0.76)', glassBorder: 'rgba(255, 255, 255, 0.72)',
           scrimRgb: '239, 249, 243',
           accent: '#059669', accentHover: '#047857', accentFg: '#ffffff', accentText: '#047857',
           accentSoft: 'rgba(5, 150, 105, 0.12)', accentBorder: 'rgba(5, 150, 105, 0.36)',
@@ -880,9 +909,9 @@
         dark: {
           page: '#071813', card: '#0f2720', cardHover: '#16362c', elevated: '#183a30',
           muted: '#122e26', mutedHover: '#1c4036', border: 'rgba(110, 231, 183, 0.15)',
-          header: 'rgba(7, 24, 19, 0.54)', nav: 'rgba(11, 31, 25, 0.86)',
+          header: '#071813', nav: 'rgba(11, 31, 25, 0.92)',
           numpad: '#06130f', key: '#143129', keyAction: '#1e453a',
-          glass: 'rgba(14, 38, 31, 0.58)', glassBorder: 'rgba(110, 231, 183, 0.22)',
+          glass: 'rgba(14, 38, 31, 0.74)', glassBorder: 'rgba(110, 231, 183, 0.22)',
           scrimRgb: '7, 24, 19',
           accent: '#10b981', accentHover: '#059669', accentFg: '#052e16', accentText: '#6ee7b7',
           accentSoft: 'rgba(52, 211, 153, 0.18)', accentBorder: 'rgba(52, 211, 153, 0.38)',
@@ -895,9 +924,9 @@
         light: {
           page: '#fdf3f4', card: '#ffffff', cardHover: '#fae4e7', elevated: '#ffffff',
           muted: '#f8e2e5', mutedHover: '#f3cfd4', border: 'rgba(185, 45, 65, 0.16)',
-          header: 'rgba(253, 243, 244, 0.56)', nav: 'rgba(255, 252, 252, 0.84)',
+          header: '#fdf3f4', nav: 'rgba(255, 252, 252, 0.90)',
           numpad: '#f9e5e8', key: '#ffffff', keyAction: '#f2d0d6',
-          glass: 'rgba(255, 246, 247, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
+          glass: 'rgba(255, 246, 247, 0.76)', glassBorder: 'rgba(255, 255, 255, 0.72)',
           scrimRgb: '253, 243, 244',
           accent: '#dc2626', accentHover: '#b91c1c', accentFg: '#ffffff', accentText: '#b91c1c',
           accentSoft: 'rgba(220, 38, 38, 0.11)', accentBorder: 'rgba(220, 38, 38, 0.35)',
@@ -906,9 +935,9 @@
         dark: {
           page: '#1b0c10', card: '#2a141a', cardHover: '#381b23', elevated: '#3c1e26',
           muted: '#31171f', mutedHover: '#42202a', border: 'rgba(252, 165, 165, 0.15)',
-          header: 'rgba(27, 12, 16, 0.54)', nav: 'rgba(34, 15, 21, 0.86)',
+          header: '#1b0c10', nav: 'rgba(34, 15, 21, 0.92)',
           numpad: '#15090d', key: '#331921', keyAction: '#47232e',
-          glass: 'rgba(42, 19, 26, 0.58)', glassBorder: 'rgba(252, 165, 165, 0.22)',
+          glass: 'rgba(42, 19, 26, 0.74)', glassBorder: 'rgba(252, 165, 165, 0.22)',
           scrimRgb: '27, 12, 16',
           accent: '#ef4444', accentHover: '#dc2626', accentFg: '#ffffff', accentText: '#fca5a5',
           accentSoft: 'rgba(248, 113, 113, 0.18)', accentBorder: 'rgba(248, 113, 113, 0.38)',
@@ -921,9 +950,9 @@
         light: {
           page: '#f6f2fd', card: '#ffffff', cardHover: '#ede4fb', elevated: '#ffffff',
           muted: '#eae1fa', mutedHover: '#dcd0f6', border: 'rgba(116, 72, 195, 0.16)',
-          header: 'rgba(246, 242, 253, 0.56)', nav: 'rgba(253, 252, 255, 0.84)',
+          header: '#f6f2fd', nav: 'rgba(253, 252, 255, 0.90)',
           numpad: '#ede5fa', key: '#ffffff', keyAction: '#ded2f5',
-          glass: 'rgba(249, 246, 255, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
+          glass: 'rgba(249, 246, 255, 0.76)', glassBorder: 'rgba(255, 255, 255, 0.72)',
           scrimRgb: '246, 242, 253',
           accent: '#7c3aed', accentHover: '#6d28d9', accentFg: '#ffffff', accentText: '#6d28d9',
           accentSoft: 'rgba(124, 58, 237, 0.11)', accentBorder: 'rgba(124, 58, 237, 0.36)',
@@ -932,9 +961,9 @@
         dark: {
           page: '#130c21', card: '#1f1534', cardHover: '#2b1d47', elevated: '#2e204c',
           muted: '#25193d', mutedHover: '#332354', border: 'rgba(196, 181, 253, 0.15)',
-          header: 'rgba(19, 12, 33, 0.54)', nav: 'rgba(24, 16, 42, 0.86)',
+          header: '#130c21', nav: 'rgba(24, 16, 42, 0.92)',
           numpad: '#0f091a', key: '#271b40', keyAction: '#372659',
-          glass: 'rgba(32, 21, 54, 0.58)', glassBorder: 'rgba(196, 181, 253, 0.22)',
+          glass: 'rgba(32, 21, 54, 0.74)', glassBorder: 'rgba(196, 181, 253, 0.22)',
           scrimRgb: '19, 12, 33',
           accent: '#8b5cf6', accentHover: '#7c3aed', accentFg: '#ffffff', accentText: '#c4b5fd',
           accentSoft: 'rgba(167, 139, 250, 0.18)', accentBorder: 'rgba(167, 139, 250, 0.38)',
@@ -947,9 +976,9 @@
         light: {
           page: '#f4f4f6', card: '#ffffff', cardHover: '#eaeaee', elevated: '#ffffff',
           muted: '#e6e6ea', mutedHover: '#dadae0', border: 'rgba(24, 24, 27, 0.12)',
-          header: 'rgba(244, 244, 246, 0.58)', nav: 'rgba(255, 255, 255, 0.86)',
+          header: '#f4f4f6', nav: 'rgba(255, 255, 255, 0.92)',
           numpad: '#e9e9ed', key: '#ffffff', keyAction: '#dcdce2',
-          glass: 'rgba(250, 250, 252, 0.64)', glassBorder: 'rgba(255, 255, 255, 0.70)',
+          glass: 'rgba(250, 250, 252, 0.78)', glassBorder: 'rgba(255, 255, 255, 0.74)',
           scrimRgb: '244, 244, 246',
           accent: '#18181b', accentHover: '#3f3f46', accentFg: '#ffffff', accentText: '#18181b',
           accentSoft: 'rgba(24, 24, 27, 0.09)', accentBorder: 'rgba(24, 24, 27, 0.28)',
@@ -958,9 +987,9 @@
         dark: {
           page: '#000000', card: '#141417', cardHover: '#1f1f24', elevated: '#222227',
           muted: '#1a1a1f', mutedHover: '#27272e', border: 'rgba(255, 255, 255, 0.12)',
-          header: 'rgba(0, 0, 0, 0.54)', nav: 'rgba(10, 10, 12, 0.86)',
+          header: '#000000', nav: 'rgba(10, 10, 12, 0.92)',
           numpad: '#09090b', key: '#1c1c21', keyAction: '#2b2b33',
-          glass: 'rgba(22, 22, 26, 0.60)', glassBorder: 'rgba(255, 255, 255, 0.18)',
+          glass: 'rgba(22, 22, 26, 0.76)', glassBorder: 'rgba(255, 255, 255, 0.18)',
           scrimRgb: '0, 0, 0',
           accent: '#f4f4f5', accentHover: '#d4d4d8', accentFg: '#09090b', accentText: '#f4f4f5',
           accentSoft: 'rgba(244, 244, 245, 0.14)', accentBorder: 'rgba(244, 244, 245, 0.34)',
@@ -1443,49 +1472,135 @@
       const raw = String(rawRef || '').trim();
       if (!raw) return '';
 
-      // 1. Standard UK 2001+ format (e.g. YY24EKJ, YX69NTG, 505_-_YX69NTG)
       const currentPlate = raw.match(/(?:^|[^A-Z0-9])([A-Z]{2}[0-9]{2})[\s_-]*([A-Z]{3})(?:$|[^A-Z0-9])/i);
       if (currentPlate) {
         const plate = `${currentPlate[1].toUpperCase()} ${currentPlate[2].toUpperCase()}`;
         return `${t('bus_plate_prefix')} ${plate}`;
       }
 
-      // 2. Older UK prefix registration (e.g. Y123ABC)
       const prefixPlate = raw.match(/(?:^|[^A-Z0-9])([A-Z][0-9]{1,3})[\s_-]*([A-Z]{3})(?:$|[^A-Z0-9])/i);
       if (prefixPlate) {
         const plate = `${prefixPlate[1].toUpperCase()} ${prefixPlate[2].toUpperCase()}`;
         return `${t('bus_plate_prefix')} ${plate}`;
       }
 
-      // 3. Fallback to clean fleet number
       const cleaned = raw.replace(/[_]+/g, ' ').replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ').trim();
       if (!cleaned) return '';
       return `${t('bus_fleet_prefix')} ${cleaned}`;
     }
 
     /**
-     * Clean stop indicator for passengers:
+     * Categorize and label stop indicator clearly for passengers:
      * - Hide meaningless UK NaPTAN SMS / ATCO codes (e.g. "MANPAGAM", "MANJWGAP", "1800SB0451")
-     * - Preserve human-useful stands, stops, bays & directions (e.g. "Stand C", "Stop E", "Northbound")
+     * - Explicitly annotate Platform/Stand, Stop position, Direction, Relative Location, Terminus, or Info
      */
     function formatStopIndicator(rawInd) {
       const s = String(rawInd || '').trim();
       if (!s) return '';
 
-      if (/^(northbound|southbound|eastbound|westbound|inbound|outbound|terminus|arrival|departure|clockwise|anticlockwise|outside|opposite|adjacent|entrance|interchange)$/i.test(s)) {
+      const isZh = state.prefs.lang === 'zh-HK';
+
+      // Guard if already formatted with Chinese/English category prefix
+      if (/^(月台|站位|方向：|位置：|備註：|總站|落客站|上客站)/.test(s)) {
         return s;
       }
 
+      // 1. Hide meaningless NaPTAN / ATCO codes without spaces
       if (!/\s/.test(s)) {
-        // 6+ pure letters (not a known English direction word) -> NaPTAN SMS code like MANPAGAM
-        if (/^[A-Za-z]{6,}$/.test(s)) return '';
-        // 6+ pure digits or 7+ mixed alphanumeric without spaces -> ATCO / internal stop code
-        if (/^\d{6,}$/.test(s) || (/^[A-Za-z0-9]{7,}$/.test(s) && /\d/.test(s) && /[A-Za-z]/.test(s))) {
-          return '';
+        const knownSingle = /^(northbound|southbound|eastbound|westbound|inbound|outbound|terminus|arrival|departure|clockwise|anticlockwise|outside|opposite|adjacent|entrance|interchange|[nswe]{1,2}-?bound)$/i;
+        if (!knownSingle.test(s)) {
+          // 5+ pure letters (e.g. MANPAGAM, MANJWGAP) -> NaPTAN SMS code
+          if (/^[A-Za-z]{5,}$/.test(s)) return '';
+          // 5+ pure digits or 6+ mixed alphanumeric -> ATCO / internal stop code
+          if (/^\d{5,}$/.test(s) || (/^[A-Za-z0-9]{6,}$/.test(s) && /\d/.test(s) && /[A-Za-z]/.test(s))) {
+            return '';
+          }
         }
       }
 
-      return s;
+      // 2. Explicit Stand / Platform / Bay (e.g. "Stand C", "Bay 2", "Platform 1")
+      const standMatch = s.match(/^(?:stand|platform|plat|bay|stance)\s+([A-Za-z0-9]+)$/i);
+      if (standMatch) {
+        const code = standMatch[1].toUpperCase();
+        return isZh ? `${t('ind_platform')} ${code}` : `Stand ${code}`;
+      }
+
+      // 3. Explicit Stop position (e.g. "Stop E", "Stop GG", "Stop 12")
+      const stopPosMatch = s.match(/^stop\s+([A-Za-z0-9]+)$/i);
+      if (stopPosMatch) {
+        const code = stopPosMatch[1].toUpperCase();
+        return isZh ? `${t('ind_stop_pos')} ${code}` : `Stop ${code}`;
+      }
+
+      // 4. Bare short stand/platform code (e.g. "C", "GG", "29", "A1", "14A")
+      if (/^([A-Za-z]{1,2}|\d{1,3}[A-Za-z]?|[A-Za-z]\d{1,2})$/.test(s)) {
+        const code = s.toUpperCase();
+        return `${t('ind_platform')} ${code}`;
+      }
+
+      // 5. Compass & travel directions (e.g. "Northbound", "N-bound", "Inbound")
+      const dirMap = {
+        northbound: { zh: '往北', en: 'Northbound' },
+        'n-bound': { zh: '往北', en: 'Northbound' },
+        nbound: { zh: '往北', en: 'Northbound' },
+        southbound: { zh: '往南', en: 'Southbound' },
+        's-bound': { zh: '往南', en: 'Southbound' },
+        sbound: { zh: '往南', en: 'Southbound' },
+        eastbound: { zh: '往東', en: 'Eastbound' },
+        'e-bound': { zh: '往東', en: 'Eastbound' },
+        ebound: { zh: '往東', en: 'Eastbound' },
+        westbound: { zh: '往西', en: 'Westbound' },
+        'w-bound': { zh: '往西', en: 'Westbound' },
+        wbound: { zh: '往西', en: 'Westbound' },
+        'ne-bound': { zh: '往東北', en: 'NE-bound' },
+        'nw-bound': { zh: '往西北', en: 'NW-bound' },
+        'se-bound': { zh: '往東南', en: 'SE-bound' },
+        'sw-bound': { zh: '往西南', en: 'SW-bound' },
+        inbound: { zh: '入城', en: 'Inbound' },
+        outbound: { zh: '出城', en: 'Outbound' },
+        clockwise: { zh: '順時針', en: 'Clockwise' },
+        anticlockwise: { zh: '逆時針', en: 'Anticlockwise' }
+      };
+      const dirKey = s.toLowerCase();
+      if (dirMap[dirKey]) {
+        return `${t('ind_direction')}${isZh ? dirMap[dirKey].zh : dirMap[dirKey].en}`;
+      }
+
+      // 6. Special stop roles
+      if (/^terminus$/i.test(s)) return t('ind_terminus');
+      if (/^arrival$/i.test(s)) return t('ind_arrival');
+      if (/^departure$/i.test(s)) return t('ind_departure');
+      if (/^entrance$/i.test(s)) return `${t('ind_location')}${t('ind_entrance')}`;
+
+      // 7. Relative location indicators (e.g. "opp Logan St", "nr Mackenzie St", "o/s Town Hall")
+      const oppMatch = s.match(/^(?:opp\.?|opposite)\s+(.+)$/i);
+      if (oppMatch) {
+        const place = oppMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 對面` : `${t('ind_location')}Opposite ${place}`;
+      }
+      const nearMatch = s.match(/^(?:adj\.?|adjacent|nr\.?|near|by|at)\s+(.+)$/i);
+      if (nearMatch) {
+        const place = nearMatch[1].trim();
+        return isZh ? `${t('ind_location')}近 ${place}` : `${t('ind_location')}Near ${place}`;
+      }
+      const osMatch = s.match(/^(?:o\/s|outside)\s+(.+)$/i);
+      if (osMatch) {
+        const place = osMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 門外` : `${t('ind_location')}Outside ${place}`;
+      }
+      const afterMatch = s.match(/^after\s+(.+)$/i);
+      if (afterMatch) {
+        const place = afterMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 之後` : `${t('ind_location')}After ${place}`;
+      }
+      const beforeMatch = s.match(/^before\s+(.+)$/i);
+      if (beforeMatch) {
+        const place = beforeMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 之前` : `${t('ind_location')}Before ${place}`;
+      }
+
+      // 8. Any other human-readable note
+      return `${t('ind_info')}${s}`;
     }
 
     function haversineKm(lat1, lng1, lat2, lng2) {
@@ -1516,7 +1631,6 @@
 
     /**
      * Center the expanded stop card completely inside the stop list scroll area
-     * (never clips the bottom ETA rows and never scrolls the outer iOS viewport).
      */
     function centerSelectedStopInList(stopId, smooth = true) {
       if (!stopId) return;
@@ -1532,10 +1646,8 @@
         const cardTopInScroll = (elRect.top - cRect.top) + container.scrollTop;
         let targetTop;
         if (elRect.height >= cRect.height - 16) {
-          // If card is taller than viewport, align cleanly to top with small margin
           targetTop = Math.max(0, cardTopInScroll - 12);
         } else {
-          // Center the full expanded card dead-middle in the visible scroll viewport
           const cardCenter = cardTopInScroll + (elRect.height / 2);
           targetTop = Math.max(0, cardCenter - (cRect.height / 2));
         }
@@ -1749,7 +1861,7 @@
 
     /**
      * Fetch ONLY real active GPS buses around user (or default Bolton) from Cloudflare Worker.
-     * STRICT RULE: Show each route line ONCE only (single closest bus per lineRef; never subsequent buses).
+     * STRICT RULE: Show each route line ONCE only (single closest bus per lineRef).
      */
     async function refreshNearbyLiveBuses(force = false) {
       if (!BODS_CONFIG.liveWorkerUrl) return;
@@ -1779,7 +1891,6 @@
         const data = await res.json();
         const fresh = filterFreshVehicles(data.vehicles || []);
 
-        // Strictly deduplicate by route line number — keep ONLY the single closest live bus per route
         const bestByLine = new Map();
         for (const v of fresh) {
           const lineNum = String(v.lineRef || '').trim().toUpperCase();
@@ -2387,7 +2498,7 @@
     }
 
     /**
-     * 11. SAVED STOPS BOOKMARKS & iOS SWIPE-TO-DELETE
+     * 11. SAVED STOPS BOOKMARKS & SEAMLESS SWIPE-TO-DELETE
      */
     function makeBookmarkKey(routeId, dirIdx, stopId) {
       return `${routeId}__${dirIdx}__${stopId}`;
@@ -2422,7 +2533,7 @@
           operator: route ? route.operator : '',
           headsign: dir ? dir.headsign : '',
           stopName: stop ? stop.name : '',
-          indicator: stop ? formatStopIndicator(stop.indicator) : ''
+          indicator: stop ? (stop.indicator || '') : ''
         });
         saveBookmarks();
         showToast(t('toast_saved'));
@@ -2455,18 +2566,58 @@
 
     function setSwipeTransform(el, offsetX, animate = false) {
       if (!el) return;
+      const shell = el.closest('.swipe-row-shell');
       el.classList.toggle('is-animating', animate);
       el.style.transform = offsetX === 0 ? '' : `translate3d(${offsetX}px, 0, 0)`;
+
+      if (shell) {
+        if (offsetX < 0) {
+          shell.classList.add('is-swipe-visible');
+        } else if (animate) {
+          setTimeout(() => {
+            if (swipeState.openKey !== el.getAttribute('data-swipe-key') && !swipeState.dragging) {
+              shell.classList.remove('is-swipe-visible');
+            }
+          }, 240);
+        } else {
+          shell.classList.remove('is-swipe-visible');
+        }
+      }
     }
 
     function closeAllSwipes() {
+      if (!swipeState.openKey) return;
       swipeState.openKey = null;
       document.querySelectorAll('.swipe-card-fg').forEach(el => {
         setSwipeTransform(el, 0, true);
       });
     }
 
+    function initGlobalSwipeCancelGuards() {
+      // Cancel open delete action when tapping blank areas or outside the open row
+      const onOutsidePress = (e) => {
+        if (!swipeState.openKey) return;
+        const target = e.target;
+        if (!target || !target.closest) return;
+        const openShell = target.closest('.swipe-row-shell');
+        const pressedKey = openShell ? openShell.getAttribute('data-shell-key') : null;
+        if (pressedKey !== swipeState.openKey) {
+          closeAllSwipes();
+        }
+      };
+      document.addEventListener('touchstart', onOutsidePress, { passive: true, capture: true });
+      document.addEventListener('mousedown', onOutsidePress, { passive: true, capture: true });
+    }
+
     function bindSavedSwipeInteractions() {
+      // Cancel open delete action whenever user scrolls the saved list vertically
+      const scrollArea = document.querySelector('#panel-content [data-scroll-area]');
+      if (scrollArea) {
+        scrollArea.addEventListener('scroll', () => {
+          if (swipeState.openKey) closeAllSwipes();
+        }, { passive: true });
+      }
+
       const cards = document.querySelectorAll('.swipe-card-fg');
       cards.forEach(el => {
         const key = el.getAttribute('data-swipe-key');
@@ -2502,10 +2653,17 @@
               return;
             }
           }
-          if (swipeState.axis !== 'x') return;
+
+          if (swipeState.axis === 'y') {
+            // Vertical scroll gesture immediately cancels any open delete state
+            if (swipeState.openKey) closeAllSwipes();
+            swipeState.dragging = false;
+            swipeState.activeEl = null;
+            return;
+          }
 
           e.preventDefault();
-          const next = Math.max(-SWIPE_DELETE_WIDTH - 14, Math.min(0, swipeState.baseOffset + dx));
+          const next = Math.max(-SWIPE_DELETE_WIDTH - 16, Math.min(0, swipeState.baseOffset + dx));
           swipeState.currentOffset = next;
           setSwipeTransform(el, next, false);
         }, { passive: false });
@@ -2646,6 +2804,7 @@
 
     async function openRoute(routeId, dirIdx = 0, targetStopId = null) {
       stopNearbyLivePolling();
+      closeAllSwipes();
       state.activeRouteId = routeId;
       state.directionIdx = dirIdx;
       state.selectedStopId = targetStopId;
@@ -2677,7 +2836,6 @@
       state.directionIdx = safeDirIdx;
       const dir = route.directions[safeDirIdx];
 
-      // Auto-select the closest stop to user if no explicit target stop was passed
       if (!state.selectedStopId && dir && dir.stops && dir.stops.length > 0) {
         const nearest = findNearestStop(dir.stops);
         state.selectedStopId = nearest ? nearest.id : dir.stops[0].id;
@@ -2710,7 +2868,6 @@
         return;
       }
 
-      // Preload route detail so we can jump straight into the right direction & nearest stop in one clean pass
       let route = getRouteById(v.matchedRouteId);
       if (!route) {
         stopNearbyLivePolling();
@@ -2849,6 +3006,10 @@
       savePrefs();
       updateChromeUI();
       renderPanel({ preserveScroll: true });
+      if (state.activeRouteId) {
+        const route = getRouteById(state.activeRouteId);
+        if (route) updateMapStatusPill(route.directions[state.directionIdx]);
+      }
     }
 
     function setTheme(theme) {
@@ -2875,7 +3036,7 @@
     }
 
     /**
-     * 13. ROUTES SEARCH & SMART NUMPAD HANDLERS
+     * 13. ROUTES SEARCH & SMOOTH SMART NUMPAD HANDLERS
      */
     function setSearchMode(mode) {
       state.searchMode = mode;
@@ -2907,7 +3068,16 @@
 
     function toggleKeypad() {
       state.keypadOpen = !state.keypadOpen;
-      renderPanel({ preserveScroll: true });
+      const drawer = document.getElementById('numpad-drawer');
+      const toggleBtn = document.getElementById('btn-toggle-keypad');
+      if (drawer) {
+        drawer.classList.toggle('is-collapsed', !state.keypadOpen);
+        if (toggleBtn) {
+          toggleBtn.textContent = state.keypadOpen ? t('keypad_hide') : t('keypad_show');
+        }
+      } else {
+        renderPanel({ preserveScroll: true });
+      }
     }
 
     function numpadPress(ch) {
@@ -2944,7 +3114,7 @@
     }
 
     /**
-     * 14. UI RENDERERS (Nearby Live GPS Only, Routes + Smart Numpad, Saved, Settings, Route Detail)
+     * 14. UI RENDERERS (Nearby Live GPS Only, Routes + Smooth Numpad, Saved Seamless Swipe, Settings, Route Detail)
      */
     function renderNearbyTabHtml() {
       const vehicles = state.nearbyLiveVehicles;
@@ -3022,8 +3192,8 @@
       }
 
       return `
-        <div data-scroll-area class="flex-1 overflow-y-auto header-safe-pad">
-          <div class="px-4 pt-2 pb-2.5 max-w-2xl mx-auto w-full">
+        <div data-scroll-area class="flex-1 overflow-y-auto">
+          <div class="px-4 pt-3 pb-2.5 max-w-2xl mx-auto w-full">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">${escapeHtml(t('nearby_live_title'))}</h1>
@@ -3085,7 +3255,7 @@
     }
 
     function renderSmartNumpadHtml() {
-      if (state.searchMode !== 'route' || !state.keypadOpen) return '';
+      if (state.searchMode !== 'route') return '';
       const scope = state.selectedRegion;
       const prefix = state.searchQuery;
       const validNext = RoutePrefixIndex.getNextValidChars(scope, prefix);
@@ -3106,24 +3276,28 @@
         </button>`).join('');
 
       return `
-        <div class="theme-numpad shrink-0 border-t px-3 pt-2.5 pb-2.5">
-          <div class="max-w-md mx-auto grid grid-cols-4 gap-2">
-            <div class="col-span-3 grid grid-cols-3 gap-2">
-              ${digitBtn(1)}${digitBtn(2)}${digitBtn(3)}
-              ${digitBtn(4)}${digitBtn(5)}${digitBtn(6)}
-              ${digitBtn(7)}${digitBtn(8)}${digitBtn(9)}
-              <button type="button" onclick="clearSearch()" ${prefix ? '' : 'disabled'}
-                      class="numpad-key theme-key-action rounded-xl font-bold text-xs text-slate-700 dark:text-slate-200 active:scale-95 transition flex items-center justify-center">
-                ${escapeHtml(t('keypad_clear'))}
-              </button>
-              ${digitBtn(0)}
-              <button type="button" onclick="numpadBackspace()" ${prefix ? '' : 'disabled'}
-                      class="numpad-key theme-key-action rounded-xl font-bold text-base text-slate-700 dark:text-slate-200 active:scale-95 transition flex items-center justify-center" aria-label="Backspace">
-                ⌫
-              </button>
-            </div>
-            <div class="numpad-letter-col col-span-1 flex flex-col gap-2 overflow-y-auto no-scrollbar">
-              ${letterBtns}
+        <div id="numpad-drawer" class="numpad-drawer shrink-0 ${state.keypadOpen ? '' : 'is-collapsed'}">
+          <div class="numpad-drawer-inner">
+            <div class="theme-numpad border-t px-3 pt-2.5 pb-2.5">
+              <div class="max-w-md mx-auto grid grid-cols-4 gap-2">
+                <div class="col-span-3 grid grid-cols-3 gap-2">
+                  ${digitBtn(1)}${digitBtn(2)}${digitBtn(3)}
+                  ${digitBtn(4)}${digitBtn(5)}${digitBtn(6)}
+                  ${digitBtn(7)}${digitBtn(8)}${digitBtn(9)}
+                  <button type="button" onclick="clearSearch()" ${prefix ? '' : 'disabled'}
+                          class="numpad-key theme-key-action rounded-xl font-bold text-xs text-slate-700 dark:text-slate-200 active:scale-95 transition flex items-center justify-center">
+                    ${escapeHtml(t('keypad_clear'))}
+                  </button>
+                  ${digitBtn(0)}
+                  <button type="button" onclick="numpadBackspace()" ${prefix ? '' : 'disabled'}
+                          class="numpad-key theme-key-action rounded-xl font-bold text-base text-slate-700 dark:text-slate-200 active:scale-95 transition flex items-center justify-center" aria-label="Backspace">
+                    ⌫
+                  </button>
+                </div>
+                <div class="numpad-letter-col col-span-1 flex flex-col gap-2 overflow-y-auto no-scrollbar">
+                  ${letterBtns}
+                </div>
+              </div>
             </div>
           </div>
         </div>`;
@@ -3147,7 +3321,7 @@
                </span>
                ${state.searchQuery ? `<button type="button" onclick="event.stopPropagation();clearSearch()" class="text-slate-400 hover:text-slate-600 px-1 text-sm font-bold">✕</button>` : ''}
              </div>
-             <button type="button" onclick="toggleKeypad()" class="theme-muted-btn h-11 px-3 rounded-xl border text-xs font-bold text-slate-700 dark:text-slate-200 shrink-0 active:scale-95 transition">
+             <button id="btn-toggle-keypad" type="button" onclick="toggleKeypad()" class="theme-muted-btn h-11 px-3 rounded-xl border text-xs font-bold text-slate-700 dark:text-slate-200 shrink-0 active:scale-95 transition">
                ${escapeHtml(state.keypadOpen ? t('keypad_hide') : t('keypad_show'))}
              </button>
            </div>`
@@ -3161,9 +3335,9 @@
 
       return `
         <div class="flex-1 flex flex-col min-h-0">
-          <div class="header-safe-pad px-4 pb-2 space-y-2.5 shrink-0 max-w-2xl mx-auto w-full">
+          <div class="px-4 pt-3 pb-2 space-y-2.5 shrink-0 max-w-2xl mx-auto w-full">
             <!-- Mode Switcher: Route Number vs Place/Stop -->
-            <div class="theme-muted p-1 rounded-xl border grid grid-cols-2 gap-1 mt-1">
+            <div class="theme-muted p-1 rounded-xl border grid grid-cols-2 gap-1">
               <button type="button" onclick="setSearchMode('route')"
                       class="py-1.5 rounded-lg text-xs font-bold transition ${state.searchMode === 'route' ? 'theme-card shadow-sm text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}">
                 ${escapeHtml(t('search_mode_route'))}
@@ -3187,7 +3361,7 @@
             ${renderRoutesListHtml()}
           </div>
 
-          <!-- Smart Auto-Disabling Numpad -->
+          <!-- Smooth Collapsible Smart Numpad -->
           ${renderSmartNumpadHtml()}
         </div>`;
     }
@@ -3195,7 +3369,7 @@
     function renderSavedTabHtml() {
       if (state.savedStops.length === 0) {
         return `
-          <div class="flex-1 flex flex-col items-center justify-center text-center px-8 header-safe-pad">
+          <div class="flex-1 flex flex-col items-center justify-center text-center px-8">
             <div class="theme-muted w-16 h-16 rounded-2xl border flex items-center justify-center text-3xl mb-4">☆</div>
             <h2 class="text-base font-extrabold text-slate-900 dark:text-white mb-1.5">${escapeHtml(t('saved_empty_title'))}</h2>
             <p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed">${escapeHtml(t('saved_empty_desc'))}</p>
@@ -3228,18 +3402,20 @@
           rightEtaHtml = `<span class="text-xs font-semibold text-slate-400">${escapeHtml(t('no_service_now'))}</span>`;
         }
 
+        const isOpen = swipeState.openKey === item.key;
+
         return `
-          <div class="relative overflow-hidden rounded-2xl">
-            <!-- Red Swipe-to-Delete Action Layer -->
+          <div data-shell-key="${escapeHtml(item.key)}" class="swipe-row-shell shadow-sm ${isOpen ? 'is-swipe-visible' : ''}">
+            <!-- Seamless Attached Red Delete Button (extends 20px left under card so over-swipe has zero gap) -->
             <button type="button" onclick="deleteSavedStop('${escapeHtml(item.key)}', event)"
-                    class="absolute inset-y-0 right-0 w-[84px] bg-red-600 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 active:bg-red-700">
+                    class="swipe-delete-btn absolute inset-y-0 right-0 w-[104px] pl-[20px] bg-red-600 text-white font-bold text-xs flex items-center justify-center active:bg-red-700">
               <span>${escapeHtml(t('delete_btn'))}</span>
             </button>
 
-            <!-- Foreground Card -->
+            <!-- Flush Foreground Card (clipped cleanly by outer rounded shell — zero corner gaps) -->
             <div data-swipe-key="${escapeHtml(item.key)}"
                  onclick="if(swipeState.suppressNextClick) return; if(swipeState.openKey){ closeAllSwipes(); return; } openRoute('${escapeHtml(item.routeId)}', ${item.dirIdx}, '${escapeHtml(item.stopId)}')"
-                 class="swipe-card-fg theme-card relative z-10 p-3.5 rounded-2xl border shadow-sm flex items-center gap-3 cursor-pointer">
+                 class="swipe-card-fg relative z-10 p-3.5 flex items-center gap-3 cursor-pointer">
               <div class="shrink-0 min-w-[52px] h-10 px-2 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm"
                    style="background:${escapeHtml(item.color || '#4F46E5')};color:${escapeHtml(item.textColor || '#FFFFFF')};">
                 ${escapeHtml(item.number)}
@@ -3259,8 +3435,8 @@
       }).join('');
 
       return `
-        <div data-scroll-area class="flex-1 overflow-y-auto header-safe-pad px-4 pb-6 space-y-2.5 max-w-2xl mx-auto w-full">
-          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-2 mb-1">${escapeHtml(t('tab_saved'))}</h1>
+        <div data-scroll-area class="flex-1 overflow-y-auto px-4 pb-6 space-y-2.5 max-w-2xl mx-auto w-full">
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-3 mb-1">${escapeHtml(t('tab_saved'))}</h1>
           ${cards}
         </div>`;
     }
@@ -3289,8 +3465,8 @@
         : `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold">DEMO</span>`;
 
       return `
-        <div data-scroll-area class="flex-1 overflow-y-auto header-safe-pad px-4 pb-6 space-y-4 max-w-2xl mx-auto w-full">
-          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-2">${escapeHtml(t('tab_settings'))}</h1>
+        <div data-scroll-area class="flex-1 overflow-y-auto px-4 pb-6 space-y-4 max-w-2xl mx-auto w-full">
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-3">${escapeHtml(t('tab_settings'))}</h1>
 
           <!-- BODS Official Data Connection Card -->
           <div class="theme-card p-4 rounded-2xl border space-y-2.5">
@@ -3506,7 +3682,7 @@
             </div>
           </div>
 
-          <!-- Stops List (generous bottom padding so final stops can center cleanly above bottom nav) -->
+          <!-- Stops List -->
           <div data-scroll-area class="flex-1 overflow-y-auto px-4 pt-3 pb-28 space-y-2">
             ${stopsHtml}
           </div>
@@ -3603,6 +3779,7 @@
       updateChromeUI();
       renderPanel({ preserveScroll: false });
       initSheetDragHandle();
+      initGlobalSwipeCancelGuards();
 
       // Silently grab GPS on startup if user has already granted permission previously
       if (navigator.permissions && navigator.permissions.query) {
