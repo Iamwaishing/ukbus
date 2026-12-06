@@ -645,7 +645,21 @@
         collision_tip: '多區同號',
         tfl_live_tag: 'TfL 實時連線',
         refresh_eta: '更新實時',
-        data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 免費數據 ＋ Cloudflare Worker 實時 GPS 中轉。'
+        last_bus_departed: '尾班車已過',
+        no_service_now: '暫無班次',
+        no_service_today: '今日暫無班次',
+        next_first_bus: '頭班車',
+        nearby_live_title: '附近實時巴士',
+        nearby_live_gps_sub: '只顯示你附近 5km 內真正行駛中嘅實時 GPS 巴士',
+        nearby_live_default_sub: '預設顯示 Bolton 附近實時 GPS 巴士（撳更新定位轉用 GPS）',
+        nearby_live_empty_title: '附近暫無實時行駛中嘅巴士',
+        nearby_live_empty_desc: '可能已過尾班車時間，或附近路段暫未有巴士傳送實時 GPS 訊號。',
+        nearby_loading_gps: '搜尋附近實時 GPS 巴士中...',
+        nearby_live_count: '架實時巴士喺附近',
+        nearby_unmatched_route: '此路線暫未收錄於目前地區資料',
+        go_to_routes: '瀏覽路線時間表',
+        loading_timetable: '讀取時間表中...',
+        data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
         app_title: 'UKBus Live',
@@ -745,7 +759,21 @@
         collision_tip: 'Multi-region',
         tfl_live_tag: 'TfL Live API',
         refresh_eta: 'Refresh Live',
-        data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS open timetable + Cloudflare Worker real-time SIRI-VM GPS.'
+        last_bus_departed: 'Last bus departed',
+        no_service_now: 'No service',
+        no_service_today: 'No service today',
+        next_first_bus: 'First bus',
+        nearby_live_title: 'Nearby Live Buses',
+        nearby_live_gps_sub: 'Only showing active live GPS buses within 5km of you',
+        nearby_live_default_sub: 'Showing live GPS buses near Bolton (tap Use GPS for your location)',
+        nearby_live_empty_title: 'No Live GPS Buses Nearby',
+        nearby_live_empty_desc: 'Last buses may have departed or no vehicles are sending live GPS signals nearby.',
+        nearby_loading_gps: 'Scanning nearby live GPS buses...',
+        nearby_live_count: 'live bus(es) nearby',
+        nearby_unmatched_route: 'Route timetable not in current regional feed',
+        go_to_routes: 'Browse Route Timetables',
+        loading_timetable: 'Loading timetable...',
+        data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
 
@@ -1357,17 +1385,20 @@
       bodsConnected: false,
       bodsRoutesSummary: buildSummaryFromFallback(FALLBACK_UK_ROUTES),
       routeDetailsCache: initialDetailsCache,
-      nearbyGridCache: {},
-      nearbyItems: [],
-      nearbyLoading: false,
+      savedPrefetching: {},
       availableRegions: ['all', 'bolton', 'manchester', 'london'],
 
       // Live Vehicle State (Cloudflare Worker + TfL)
       liveVehiclesByRoute: {}, // { routeId: { fetchedAt, loading, vehicles: [...] } }
+      nearbyLiveVehicles: [],  // Live GPS buses within ~5km for Nearby Tab ONLY
+      nearbyLiveLoading: false,
+      nearbyLiveFetchedAt: 0,
+      nearbyLiveError: false,
       tflLiveCache: {},
 
       etaTickTimer: null,
       livePollTimer: null,
+      nearbyPollTimer: null,
       lastRenderedViewKey: null
     };
 
@@ -1404,8 +1435,8 @@
     async function bootstrapBodsData() {
       try {
         const [prefixRes, summaryRes] = await Promise.all([
-          fetch(`${BODS_CONFIG.dataBaseUrl}/prefix_index.json`),
-          fetch(`${BODS_CONFIG.dataBaseUrl}/routes_summary.json`)
+          fetch(`${BODS_CONFIG.dataBaseUrl}/prefix_index.json`, { cache: 'no-cache' }),
+          fetch(`${BODS_CONFIG.dataBaseUrl}/routes_summary.json`, { cache: 'no-cache' })
         ]);
 
         if (!prefixRes.ok || !summaryRes.ok) {
@@ -1444,14 +1475,18 @@
           const badge = document.getElementById('header-bods-badge');
           if (badge) badge.classList.remove('hidden');
 
-          // Load real nearby grid around user / Bolton
-          await refreshNearbyStops();
+          // Re-match any already-fetched nearby GPS buses against the real BODS summary
+          if (state.nearbyLiveVehicles.length > 0) {
+            state.nearbyLiveVehicles = state.nearbyLiveVehicles.map(item => attachMatchedRouteToVehicle(item));
+          }
+
+          // Prefetch real BODS timetables for any bookmarked stops
+          prefetchSavedRoutes();
           renderPanel({ preserveScroll: true });
         }
       } catch (err) {
         console.info('Running in built-in demo mode (BODS static JSONs not found locally):', err.message);
         state.bodsConnected = false;
-        refreshNearbyFromFallback();
         renderPanel({ preserveScroll: true });
       }
     }
@@ -1471,96 +1506,213 @@
       return data;
     }
 
-    function refreshNearbyFromFallback() {
-      const refPoint = state.userLocation || { lat: 53.5780, lng: -2.4290 };
-      const allStops = [];
-      FALLBACK_UK_ROUTES.forEach(route => {
-        route.directions.forEach((dir, dirIdx) => {
-          dir.stops.forEach(stop => {
-            const distKm = haversineKm(refPoint.lat, refPoint.lng, stop.lat, stop.lng);
-            allStops.push({
-              rid: route.id,
-              num: route.number,
-              col: route.color,
-              fg: route.textColor,
-              d: dirIdx,
-              hs: dir.headsign,
-              sid: stop.id,
-              sn: stop.name,
-              ind: stop.indicator,
-              lat: stop.lat,
-              lng: stop.lng,
-              off: stop.offsetMins,
-              headwayMins: dir.headwayMins || 15,
-              distKm
-            });
-          });
-        });
-      });
-      allStops.sort((a, b) => a.distKm - b.distKm);
-      state.nearbyItems = allStops.slice(0, 24);
+    /**
+     * Background-fetch real BODS timetable JSONs for bookmarked stops on cold start
+     */
+    async function prefetchSavedRoutes() {
+      if (!state.bodsConnected || state.savedStops.length === 0) return;
+      const missingIds = [...new Set(state.savedStops.map(s => s.routeId))]
+        .filter(id => !state.routeDetailsCache[id] && !state.savedPrefetching[id]);
+
+      if (missingIds.length === 0) return;
+
+      await Promise.all(missingIds.map(async (rid) => {
+        state.savedPrefetching[rid] = true;
+        try {
+          await fetchRouteDetail(rid);
+        } catch {
+          // Keep snapshot fallback if route ID was retired
+        } finally {
+          delete state.savedPrefetching[rid];
+        }
+      }));
+
+      if (!state.activeRouteId && state.activeTab === 'saved') {
+        renderPanel({ preserveScroll: true });
+      }
     }
 
-    async function refreshNearbyStops() {
-      if (!state.bodsConnected) {
-        refreshNearbyFromFallback();
+    /**
+     * Match a raw SIRI-VM live GPS bus to the best BODS route summary using route number + bbox
+     */
+    function matchVehicleToRouteSummary(vehicle) {
+      const lineNum = String(vehicle.lineRef || '').trim().toUpperCase();
+      if (!lineNum) return null;
+
+      const candidates = state.bodsRoutesSummary.filter(
+        r => String(r.number || '').trim().toUpperCase() === lineNum
+      );
+      if (candidates.length === 0) return null;
+      if (candidates.length === 1) return candidates[0];
+
+      // Pick the candidate whose route bbox contains (or is closest to) the vehicle GPS
+      let best = candidates[0];
+      let bestScore = Infinity;
+
+      for (const cand of candidates) {
+        if (Array.isArray(cand.bbox) && cand.bbox.length === 4) {
+          const [minLat, minLng, maxLat, maxLng] = cand.bbox;
+          const pad = 0.03;
+          const inside = vehicle.lat >= (minLat - pad) && vehicle.lat <= (maxLat + pad) &&
+                         vehicle.lng >= (minLng - pad) && vehicle.lng <= (maxLng + pad);
+          const centerLat = (minLat + maxLat) / 2;
+          const centerLng = (minLng + maxLng) / 2;
+          const dist = haversineKm(vehicle.lat, vehicle.lng, centerLat, centerLng);
+          const score = inside ? dist : (dist + 500);
+          if (score < bestScore) {
+            bestScore = score;
+            best = cand;
+          }
+        } else {
+          // Fallback: check cached route stops if bbox is absent
+          const cached = state.routeDetailsCache[cand.id];
+          if (cached && cached.directions && cached.directions[0] && cached.directions[0].stops[0]) {
+            const s0 = cached.directions[0].stops[0];
+            const dist = haversineKm(vehicle.lat, vehicle.lng, s0.lat, s0.lng);
+            if (dist < bestScore) {
+              bestScore = dist;
+              best = cand;
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    function attachMatchedRouteToVehicle(v) {
+      const matched = matchVehicleToRouteSummary(v);
+      return {
+        ...v,
+        matchedRouteId: matched ? matched.id : null,
+        matchedColor: matched ? matched.color : '#4F46E5',
+        matchedTextColor: matched ? matched.textColor : '#FFFFFF',
+        matchedOperator: matched ? matched.operator : (v.operatorRef || 'UK Bus'),
+        matchedOut: matched ? matched.out : '',
+        matchedIn: matched ? matched.in : ''
+      };
+    }
+
+    /**
+     * Fetch ONLY real active GPS buses around user (or default Bolton) from Cloudflare Worker
+     */
+    async function refreshNearbyLiveBuses(force = false) {
+      if (!BODS_CONFIG.liveWorkerUrl) return;
+      if (!force && state.nearbyLiveFetchedAt && (Date.now() - state.nearbyLiveFetchedAt) < 12000) {
         return;
       }
 
       const refPoint = state.userLocation || { lat: 53.5780, lng: -2.4290 };
-      const centerLat = Math.round(refPoint.lat * 20) / 20;
-      const centerLng = Math.round(refPoint.lng * 20) / 20;
+      const latPad = 0.045; // ~5 km North/South
+      const lngPad = 0.075; // ~5 km East/West at UK latitude
+      const bbox = `${(refPoint.lng - lngPad).toFixed(4)},${(refPoint.lat - latPad).toFixed(4)},${(refPoint.lng + lngPad).toFixed(4)},${(refPoint.lat + latPad).toFixed(4)}`;
 
-      // Query 3x3 surrounding 0.05-deg grid tiles (~10km window)
-      const keys = [];
-      for (let dLat = -1; dLat <= 1; dLat++) {
-        for (let dLng = -1; dLng <= 1; dLng++) {
-          const latVal = centerLat + dLat * 0.05;
-          const lngVal = centerLng + dLng * 0.05;
-          keys.push(`${latVal.toFixed(2)}_${lngVal.toFixed(2)}`);
-        }
-      }
-
-      state.nearbyLoading = true;
-      if (!state.activeRouteId && state.activeTab === 'nearby') {
+      state.nearbyLiveLoading = true;
+      state.nearbyLiveError = false;
+      if (!state.activeRouteId && state.activeTab === 'nearby' && state.nearbyLiveVehicles.length === 0) {
         renderPanel({ preserveScroll: true });
       }
 
-      const tileResults = await Promise.all(keys.map(async (k) => {
-        if (state.nearbyGridCache[k]) return state.nearbyGridCache[k];
-        try {
-          const res = await fetch(`${BODS_CONFIG.dataBaseUrl}/stops_grid/${k}.json`);
-          if (!res.ok) {
-            state.nearbyGridCache[k] = [];
-            return [];
+      try {
+        const url = `${BODS_CONFIG.liveWorkerUrl}/?bbox=${encodeURIComponent(bbox)}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+
+        if (!res.ok) throw new Error(`Worker HTTP ${res.status}`);
+        const data = await res.json();
+        const fresh = filterFreshVehicles(data.vehicles || []);
+
+        // Deduplicate by vehicleRef+lineRef (keep freshest) and compute distance from user
+        const dedupMap = new Map();
+        for (const v of fresh) {
+          if (!v.lineRef) continue;
+          const distKm = haversineKm(refPoint.lat, refPoint.lng, v.lat, v.lng);
+          if (distKm > 6.5) continue; // Keep cleanly within nearby radius
+
+          const uniqKey = `${v.vehicleRef || ''}|${v.lineRef}|${v.lat.toFixed(4)}|${v.lng.toFixed(4)}`;
+          const prev = dedupMap.get(uniqKey);
+          if (!prev || v.ageSec < prev.ageSec) {
+            dedupMap.set(uniqKey, attachMatchedRouteToVehicle({ ...v, distKm }));
           }
-          const arr = await res.json();
-          state.nearbyGridCache[k] = Array.isArray(arr) ? arr : [];
-          return state.nearbyGridCache[k];
-        } catch {
-          return [];
         }
-      }));
 
-      const seen = new Set();
-      const merged = [];
-      tileResults.forEach(list => {
-        list.forEach(item => {
-          const uniq = `${item.rid}|${item.d}|${item.sid}`;
-          if (seen.has(uniq)) return;
-          seen.add(uniq);
-          const distKm = haversineKm(refPoint.lat, refPoint.lng, item.lat, item.lng);
-          merged.push({ ...item, headwayMins: 15, distKm });
-        });
-      });
-
-      merged.sort((a, b) => a.distKm - b.distKm);
-      state.nearbyItems = merged.slice(0, 30);
-      state.nearbyLoading = false;
+        const list = Array.from(dedupMap.values()).sort((a, b) => a.distKm - b.distKm);
+        state.nearbyLiveVehicles = list.slice(0, 40);
+        state.nearbyLiveFetchedAt = Date.now();
+        state.nearbyLiveLoading = false;
+        state.nearbyLiveError = false;
+      } catch (err) {
+        console.warn('Nearby Live GPS fetch failed:', err.message);
+        state.nearbyLiveLoading = false;
+        state.nearbyLiveError = true;
+      }
 
       if (!state.activeRouteId && state.activeTab === 'nearby') {
         renderPanel({ preserveScroll: true });
       }
+    }
+
+    function stopNearbyLivePolling() {
+      if (state.nearbyPollTimer) {
+        clearInterval(state.nearbyPollTimer);
+        state.nearbyPollTimer = null;
+      }
+    }
+
+    function startNearbyLivePolling() {
+      stopNearbyLivePolling();
+      refreshNearbyLiveBuses(true);
+      state.nearbyPollTimer = setInterval(() => {
+        if (!state.activeRouteId && state.activeTab === 'nearby') {
+          refreshNearbyLiveBuses(true);
+        } else {
+          stopNearbyLivePolling();
+        }
+      }, BODS_CONFIG.livePollIntervalMs);
+    }
+
+    async function openNearbyLiveBusByIndex(idx) {
+      const bus = state.nearbyLiveVehicles[idx];
+      if (!bus) return;
+      if (!bus.matchedRouteId) {
+        showToast(t('nearby_unmatched_route'));
+        return;
+      }
+
+      let dirIdx = 0;
+      const destLower = (bus.destination || '').toLowerCase();
+      if (bus.matchedIn && destLower) {
+        const outWord = (bus.matchedOut || '').toLowerCase().split(/[\s,/]+/)[0];
+        const inWord = (bus.matchedIn || '').toLowerCase().split(/[\s,/]+/)[0];
+        if (inWord && inWord.length > 2 && destLower.includes(inWord) && (!outWord || !destLower.includes(outWord))) {
+          dirIdx = 1;
+        }
+      }
+
+      // Pre-load route detail to jump straight to the closest stop to user (or live bus)
+      let preselectStopId = null;
+      try {
+        const route = await fetchRouteDetail(bus.matchedRouteId);
+        const dir = route.directions[dirIdx] || route.directions[0];
+        if (dir && dir.stops && dir.stops.length > 0) {
+          const refPt = state.userLocation || { lat: bus.lat, lng: bus.lng };
+          let bestStop = dir.stops[0];
+          let bestDist = Infinity;
+          dir.stops.forEach(s => {
+            const d = haversineKm(refPt.lat, refPt.lng, s.lat, s.lng);
+            if (d < bestDist) {
+              bestDist = d;
+              bestStop = s;
+            }
+          });
+          if (bestDist <= 5) preselectStopId = bestStop.id;
+        }
+      } catch {
+        // openRoute handles fallback gracefully
+      }
+
+      openRoute(bus.matchedRouteId, dirIdx, preselectStopId);
     }
 
     /**
@@ -2032,18 +2184,142 @@
       return liveDeps.slice(0, 3);
     }
 
-    function getScheduledDepartures(routeId, dirIdx, stopId, offsetMins, headwayMins, headsign, shortWorking) {
+    /**
+     * UK Local Time (Europe/London) helper so BODS timetables are always accurate in GMT/BST
+     */
+    function getUkNowParts() {
       const now = new Date();
+      try {
+        const fmt = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Europe/London',
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+        const parts = {};
+        fmt.formatToParts(now).forEach(p => { parts[p.type] = p.value; });
+        const wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+        const dow = wdMap[parts.weekday] !== undefined ? wdMap[parts.weekday] : now.getDay();
+        let hour = parseInt(parts.hour, 10);
+        if (Number.isNaN(hour)) hour = now.getHours();
+        if (hour === 24) hour = 0;
+        const minute = parseInt(parts.minute, 10) || 0;
+        const second = parseInt(parts.second, 10) || 0;
+        return { now, dow, totalMins: hour * 60 + minute, second };
+      } catch {
+        return {
+          now,
+          dow: now.getDay(),
+          totalMins: now.getHours() * 60 + now.getMinutes(),
+          second: now.getSeconds()
+        };
+      }
+    }
+
+    function formatMinsToClock(mins) {
+      const norm = ((mins % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(norm / 60)).padStart(2, '0');
+      const mm = String(norm % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    function getDayKeysForDow(dow) {
+      const keyFor = (d) => (d === 0 ? 'sun' : d === 6 ? 'sat' : 'wk');
+      return {
+        yesterdayKey: keyFor((dow + 6) % 7),
+        todayKey: keyFor(dow),
+        tomorrowKey: keyFor((dow + 1) % 7)
+      };
+    }
+
+    /**
+     * Evaluate REAL BODS wk / sat / sun timetable for a stop:
+     * - Handles past-midnight night buses (>= 1440 mins from previous service day)
+     * - Accurately reports 'last_bus_departed' or 'no_service_today' when service has ended
+     */
+    function getRealTimetableInfo(dir, stop) {
+      const { now, dow, totalMins, second } = getUkNowParts();
+      const { yesterdayKey, todayKey, tomorrowKey } = getDayKeysForDow(dow);
+      const stopOffset = stop.offsetMins || 0;
+      const sched = dir.sched || {};
+
+      const yTrips = Array.isArray(sched[yesterdayKey]) ? sched[yesterdayKey] : [];
+      const tTrips = Array.isArray(sched[todayKey]) ? sched[todayKey] : [];
+      const nTrips = Array.isArray(sched[tomorrowKey]) ? sched[tomorrowKey] : [];
+
+      const stopArrivalSet = new Set();
+
+      // 1. Carry-over overnight trips from yesterday (e.g. Saturday 24:45 -> Sunday 00:45)
+      if (totalMins < 300) {
+        for (const depM of yTrips) {
+          const arrM = depM + stopOffset;
+          if (arrM >= 1440) {
+            stopArrivalSet.add(arrM - 1440);
+          }
+        }
+      }
+
+      // 2. Today's scheduled trips
+      for (const depM of tTrips) {
+        stopArrivalSet.add(depM + stopOffset);
+      }
+
+      const allTodayArrs = Array.from(stopArrivalSet).sort((a, b) => a - b);
+
+      // No buses scheduled at all on this service day (e.g. Mon-Fri route on Sunday)
+      if (allTodayArrs.length === 0) {
+        const nextFirst = nTrips.length > 0 ? formatMinsToClock(nTrips[0] + stopOffset) : null;
+        return { departures: [], status: 'no_service_today', nextBusTime: nextFirst };
+      }
+
+      const minCutoff = second > 45 ? totalMins + 1 : totalMins;
+      const upcoming = allTodayArrs.filter(m => m >= minCutoff);
+
+      // All of today's buses have already departed (e.g. 23:45 after 23:15 last bus)
+      if (upcoming.length === 0) {
+        const nextFirst = nTrips.length > 0 ? formatMinsToClock(nTrips[0] + stopOffset) : null;
+        return { departures: [], status: 'last_bus_departed', nextBusTime: nextFirst };
+      }
+
+      // Overnight dead hours (00:00 - 04:59): if no night bus is running and first morning bus is > 2h away,
+      // treat as last bus departed instead of showing a confusing "7h 15m" countdown
+      const firstWait = upcoming[0] - totalMins;
+      if (totalMins < 300 && firstWait > 120) {
+        return {
+          departures: [],
+          status: 'last_bus_departed',
+          nextBusTime: formatMinsToClock(upcoming[0])
+        };
+      }
+
+      const departures = upcoming.slice(0, 3).map(arrM => {
+        const waitMins = Math.max(0, arrM - totalMins);
+        return {
+          mins: waitMins,
+          arrivalDate: new Date(now.getTime() + waitMins * 60000),
+          isLive: false,
+          fromBodsGps: false,
+          destination: dir.headsign,
+          isShort: false
+        };
+      });
+
+      return { departures, status: 'ok', nextBusTime: null };
+    }
+
+    function getScheduledDepartures(routeId, dirIdx, stopId, offsetMins, headwayMins, headsign, shortWorking) {
+      const { now, totalMins, second } = getUkNowParts();
       const headway = headwayMins || 15;
-      const totalMinsToday = now.getHours() * 60 + now.getMinutes();
       const routeSeed = hashSeed(routeId + '-' + dirIdx) % headway;
 
-      const isLateNight = now.getHours() >= 23 || now.getHours() < 5;
+      const isLateNight = totalMins >= 1380 || totalMins < 300;
       const effectiveHeadway = isLateNight ? Math.min(45, headway * 2) : headway;
 
       const phase = (routeSeed + (offsetMins || 0)) % effectiveHeadway;
-      let firstWait = (phase - (totalMinsToday % effectiveHeadway) + effectiveHeadway) % effectiveHeadway;
-      if (firstWait === 0 && now.getSeconds() > 40) firstWait = effectiveHeadway;
+      let firstWait = (phase - (totalMins % effectiveHeadway) + effectiveHeadway) % effectiveHeadway;
+      if (firstWait === 0 && second > 40) firstWait = effectiveHeadway;
 
       const departures = [];
       for (let i = 0; i < 3; i++) {
@@ -2063,7 +2339,11 @@
       return departures;
     }
 
-    function getDeparturesForStop(route, dirIdx, stop) {
+    /**
+     * Unified Stop Arrival Info:
+     * Returns { departures: [...], status: 'ok' | 'last_bus_departed' | 'no_service_today' | 'no_service_now', nextBusTime: 'HH:MM' | null }
+     */
+    function getStopArrivalInfo(route, dirIdx, stop) {
       const now = new Date();
       const dir = route.directions[dirIdx] || route.directions[0];
 
@@ -2077,24 +2357,52 @@
           .slice(0, 3);
 
         if (matched.length >= 2) {
-          return matched.map(m => {
-            const mins = Math.max(0, Math.round(m.timeToStation / 60));
-            return {
-              mins,
-              arrivalDate: new Date(now.getTime() + mins * 60000),
-              isLive: true,
-              fromTfLApi: true,
-              destination: m.destinationName || dir.headsign,
-              isShort: false
-            };
-          });
+          return {
+            departures: matched.map(m => {
+              const mins = Math.max(0, Math.round(m.timeToStation / 60));
+              return {
+                mins,
+                arrivalDate: new Date(now.getTime() + mins * 60000),
+                isLive: true,
+                fromTfLApi: true,
+                destination: m.destinationName || dir.headsign,
+                isShort: false
+              };
+            }),
+            status: 'ok',
+            nextBusTime: null
+          };
         }
       }
 
       // 2. Real BODS Worker SIRI-VM GPS Vehicles (Ghost-filtered!)
       const gpsLive = estimateLiveGpsDepartures(route, dirIdx, stop);
 
-      // 3. Fill remaining slots (up to 3 total) with scheduled timetable times
+      // 3. Real BODS Timetable (if `dir.sched` exists from upgraded build_bods.py)
+      const hasRealSched = !!(dir.sched && (
+        Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun)
+      ));
+
+      if (hasRealSched) {
+        const tt = getRealTimetableInfo(dir, stop);
+        if (gpsLive.length === 0) {
+          return tt;
+        }
+        // Merge Live GPS + upcoming real scheduled departures
+        const combined = [...gpsLive];
+        for (const sc of tt.departures) {
+          if (combined.length >= 3) break;
+          const tooClose = combined.some(l => Math.abs(l.mins - sc.mins) <= 2);
+          if (!tooClose) combined.push(sc);
+        }
+        return {
+          departures: combined.sort((a, b) => a.mins - b.mins).slice(0, 3),
+          status: 'ok',
+          nextBusTime: tt.nextBusTime
+        };
+      }
+
+      // 4. Fallback Demo Timetable (only for built-in offline preview routes without `dir.sched`)
       const scheduled = getScheduledDepartures(
         route.id,
         dirIdx,
@@ -2105,7 +2413,9 @@
         dir.shortWorking
       );
 
-      if (gpsLive.length === 0) return scheduled;
+      if (gpsLive.length === 0) {
+        return { departures: scheduled, status: 'ok', nextBusTime: null };
+      }
 
       const combined = [...gpsLive];
       for (const sc of scheduled) {
@@ -2113,7 +2423,11 @@
         const tooClose = combined.some(l => Math.abs(l.mins - sc.mins) <= 2);
         if (!tooClose) combined.push(sc);
       }
-      return combined.sort((a, b) => a.mins - b.mins).slice(0, 3);
+      return {
+        departures: combined.sort((a, b) => a.mins - b.mins).slice(0, 3),
+        status: 'ok',
+        nextBusTime: null
+      };
     }
 
     function formatCountdownText(mins) {
@@ -2130,64 +2444,17 @@
     }
 
     function formatClockTime(date) {
-      const hh = String(date.getHours()).padStart(2, '0');
-      const mm = String(date.getMinutes()).padStart(2, '0');
-      return `${hh}:${mm}`;
-    }
-
-    function renderEtaDisplayHtml(dep) {
-      const countdown = formatCountdownText(dep.mins);
-      const clock = formatClockTime(dep.arrivalDate);
-      const isUrgent = dep.mins <= 3;
-      const highlightClass = isUrgent
-        ? 'text-emerald-600 dark:text-emerald-400'
-        : 'accent-text';
-
-      if (state.prefs.etaMode === 'countdown') {
-        return `<span class="text-base font-extrabold tabular-nums ${highlightClass}">${countdown}</span>`;
-      }
-      if (state.prefs.etaMode === 'time') {
-        return `<span class="text-base font-extrabold tabular-nums ${highlightClass}">${clock}</span>`;
-      }
-      return `<div class="flex items-baseline gap-1.5 justify-end">
-        <span class="text-base font-extrabold tabular-nums ${highlightClass}">${countdown}</span>
-        <span class="text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">(${clock})</span>
-      </div>`;
-    }
-
-    /**
-     * 13. iOS-STYLE SWIPE-TO-DELETE MANAGER (Saved Tab)
-     * Supports: Swipe left to reveal Delete | Cancel via blank-area tap, vertical scroll, swipe right, or tapping card
-     */
-    const SWIPE_DELETE_WIDTH = 86;
-    const swipeState = {
-      openKey: null,
-      activeEl: null,
-      activeKey: null,
-      startX: 0,
-      startY: 0,
-      baseOffset: 0,
-      currentOffset: 0,
-      axis: null,
-      dragging: false,
-      suppressNextClick: false
-    };
-
-    function setSwipeTransform(el, x, animate) {
-      if (!el) return;
-      el.classList.toggle('is-animating', !!animate);
-      el.style.transform = `translate3d(${x}px, 0, 0)`;
-    }
-
-    function closeAllSwipes(exceptKey = null) {
-      document.querySelectorAll('.swipe-card-fg').forEach(el => {
-        const key = el.getAttribute('data-swipe-key');
-        if (key !== exceptKey) {
-          setSwipeTransform(el, 0, true);
-        }
-      });
-      if (!exceptKey || swipeState.openKey !== exceptKey) {
-        swipeState.openKey = exceptKey && swipeState.openKey === exceptKey ? exceptKey : null;
+      try {
+        return new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Europe/London',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }).format(date).replace(/^24:/, '00:');
+      } catch {
+        const hh = String(date.getHours()).padStart(2, '0');
+        const mm = String(date.getMinutes()).padStart(2, '0');
+        return `${hh}:${mm}`;
       }
     }
 
@@ -2484,6 +2751,7 @@
     }
 
     async function openRoute(routeId, dirIdx = 0, preselectStopId = null) {
+      stopNearbyLivePolling();
       swipeState.openKey = null;
       state.activeRouteId = routeId;
       state.directionIdx = dirIdx;
@@ -2562,40 +2830,8 @@
       syncLayoutMode();
       updateChromeUI();
       renderPanel({ preserveScroll: false });
-    }
-
-    function flipRouteDirection() {
-      const route = getRouteById(state.activeRouteId);
-      if (!route || route.directions.length < 2) return;
-      state.directionIdx = (state.directionIdx + 1) % route.directions.length;
-      const dir = route.directions[state.directionIdx];
-      state.selectedStopId = dir.stops[0] ? dir.stops[0].id : null;
-      updateChromeUI();
-      renderRouteOnMap(route, state.directionIdx, true);
-      renderPanel({ preserveScroll: false });
-    }
-
-    function selectStop(stopId, fromMapPin = false) {
-      const route = getRouteById(state.activeRouteId);
-      if (!route) return;
-      const dir = route.directions[state.directionIdx] || route.directions[0];
-      const stop = dir.stops.find(s => s.id === stopId);
-      if (!stop) return;
-
-      state.selectedStopId = stopId;
-      flyToStop(stop);
-      renderPanel({ preserveScroll: true });
-
-      if (fromMapPin) {
-        setTimeout(() => {
-          const el = document.getElementById(`stop-card-${stopId}`);
-          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 50);
-      } else {
-        setTimeout(() => {
-          const el = document.getElementById(`stop-card-${stopId}`);
-          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }, 40);
+      if (state.activeTab === 'nearby') {
+        startNearbyLivePolling();
       }
     }
 
@@ -2623,6 +2859,14 @@
         if (liveBusLayerGroup) liveBusLayerGroup.clearLayers();
         const statusPill = document.getElementById('map-status-pill');
         if (statusPill) statusPill.classList.add('hidden');
+      }
+      if (tab === 'nearby') {
+        startNearbyLivePolling();
+      } else {
+        stopNearbyLivePolling();
+      }
+      if (tab === 'saved') {
+        prefetchSavedRoutes();
       }
       syncLayoutMode();
       updateChromeUI();
@@ -2727,7 +2971,7 @@
             state.selectedRegion = best.id;
           }
           showToast(t('toast_located'));
-          await refreshNearbyStops();
+          await refreshNearbyLiveBuses(true);
           renderPanel({ preserveScroll: false });
         },
         () => {
@@ -2761,55 +3005,92 @@
     }
 
     /**
-     * 15. VIEW A: NEARBY BUSES (Default Full-Screen Home Tab — Spatial Grid Powered)
+     * 15. VIEW A: NEARBY LIVE GPS BUSES ONLY (Default Full-Screen Home Tab)
+     *     Strictly shows real active GPS vehicles within ~5km from Cloudflare Worker (zero timetable clutter)
      */
     function renderNearbyHTML() {
-      const items = state.nearbyItems;
+      const vehicles = state.nearbyLiveVehicles;
+      const isInitialLoading = state.nearbyLiveLoading && !state.nearbyLiveFetchedAt;
 
       return `
         <div class="px-4 py-3 shrink-0 border-b theme-border flex items-center justify-between gap-2 max-w-3xl w-full mx-auto">
           <div class="min-w-0">
-            <h2 class="text-base font-extrabold text-slate-900 dark:text-white truncate">${t('nearby_title')}</h2>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${state.userLocation ? t('nearby_using_gps') : t('nearby_using_default')}</p>
+            <div class="flex items-center gap-2">
+              <h2 class="text-base font-extrabold text-slate-900 dark:text-white truncate">${t('nearby_live_title')}</h2>
+              ${vehicles.length > 0 ? `
+                <span class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0">
+                  <span class="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                  <span>${vehicles.length} ${t('nearby_live_count')}</span>
+                </span>
+              ` : ''}
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${state.userLocation ? t('nearby_live_gps_sub') : t('nearby_live_default_sub')}</p>
           </div>
-          <button type="button" onclick="locateUser()" class="accent-soft-bg accent-text px-3 py-2 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5 active:scale-95 transition">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3m-5 0a5 5 0 11-10 0 5 5 0 0110 0z"/></svg>
-            <span>${t('nearby_use_gps_btn')}</span>
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="refreshNearbyLiveBuses(true); showToast('${t('refresh_eta')}')" class="theme-muted-btn h-9 w-9 rounded-xl border flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition" title="${t('refresh_eta')}">
+              <svg class="w-4 h-4 ${state.nearbyLiveLoading ? 'animate-spin' : ''}" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+            </button>
+            <button type="button" onclick="locateUser()" class="accent-soft-bg accent-text px-3 py-2 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5 active:scale-95 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3m-5 0a5 5 0 11-10 0 5 5 0 0110 0z"/></svg>
+              <span>${t('nearby_use_gps_btn')}</span>
+            </button>
+          </div>
         </div>
 
         <div data-scroll-area class="flex-1 min-h-0 overflow-y-auto px-4 py-3">
           <div class="space-y-2.5 max-w-3xl mx-auto">
-            ${state.nearbyLoading && items.length === 0 ? `
-              <div class="py-12 text-center text-sm text-slate-400">${t('loading_nearby')}</div>
-            ` : items.length === 0 ? `
-              <div class="py-12 text-center text-sm text-slate-400">${t('no_routes_found')}</div>
-            ` : items.map(item => {
-              const nextDep = getScheduledDepartures(
-                item.rid, item.d, item.sid, item.off, item.headwayMins || 15, item.hs, ''
-              )[0];
-              const distLabel = item.distKm < 1
-                ? `${Math.round(item.distKm * 1000)} ${t('distance_m')}`
-                : `${item.distKm.toFixed(1)} ${t('distance_km')}`;
+            ${isInitialLoading ? `
+              <div class="py-16 flex flex-col items-center justify-center gap-3 text-center">
+                <div class="w-8 h-8 rounded-full border-2 border-slate-300 dark:border-slate-600 border-t-emerald-500 animate-spin"></div>
+                <div class="text-sm font-semibold text-slate-500 dark:text-slate-400">${t('nearby_loading_gps')}</div>
+              </div>
+            ` : vehicles.length === 0 ? `
+              <div class="py-14 px-4 flex flex-col items-center justify-center text-center">
+                <div class="theme-muted w-14 h-14 rounded-2xl flex items-center justify-center text-slate-400 dark:text-slate-500 mb-3 border">
+                  <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+                </div>
+                <h3 class="text-base font-bold text-slate-900 dark:text-white mb-1">${t('nearby_live_empty_title')}</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mb-4">${t('nearby_live_empty_desc')}</p>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="refreshNearbyLiveBuses(true); showToast('${t('refresh_eta')}')" class="theme-muted-btn px-4 py-2 rounded-xl border text-xs font-bold text-slate-700 dark:text-slate-200 active:scale-95 transition">
+                    ${t('refresh_eta')}
+                  </button>
+                  <button type="button" onclick="switchTab('routes')" class="accent-bg px-4 py-2 rounded-xl text-xs font-bold active:scale-95 transition">
+                    ${t('go_to_routes')}
+                  </button>
+                </div>
+              </div>
+            ` : vehicles.map((v, idx) => {
+              const distLabel = v.distKm < 1
+                ? `${Math.round(v.distKm * 1000)} ${t('distance_m')}`
+                : `${v.distKm.toFixed(1)} ${t('distance_km')}`;
+              const ageLabel = v.ageSec < 60
+                ? `${v.ageSec}${t('bus_updated_sec')}`
+                : `${Math.round(v.ageSec / 60)}${t('bus_updated_min')}`;
+              const destText = v.destination || v.matchedOut || v.lineRef;
 
               return `
-                <button type="button" onclick="openRoute('${escapeHtml(item.rid)}', ${item.d}, '${escapeHtml(item.sid)}')" class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] flex items-center gap-3">
-                  <div style="background:${item.col};color:${item.fg};" class="w-12 h-11 rounded-xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-sm px-1 truncate">
-                    ${escapeHtml(item.num)}
+                <button type="button" onclick="openNearbyLiveBusByIndex(${idx})" class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] flex items-center gap-3">
+                  <div style="background:${v.matchedColor};color:${v.matchedTextColor};" class="w-13 min-w-[3.25rem] h-11 rounded-xl flex items-center justify-center text-base font-extrabold shrink-0 shadow-sm px-1.5 truncate">
+                    ${escapeHtml(v.lineRef)}
                   </div>
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(item.sn)}</span>
-                      <span class="theme-muted px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-700 dark:text-slate-200 shrink-0">${escapeHtml(item.ind)}</span>
+                      <span class="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        <span class="text-xs font-medium text-slate-400 mr-1">${t('towards')}</span>${escapeHtml(destText)}
+                      </span>
                     </div>
-                    <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      ${t('towards')} ${escapeHtml(item.hs)} · <span class="font-semibold accent-text">${distLabel}</span>
+                    <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <span class="truncate">${escapeHtml(v.matchedOperator)}</span>
+                      ${v.vehicleRef ? `<span class="theme-muted px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-600 dark:text-slate-300 shrink-0">#${escapeHtml(v.vehicleRef)}</span>` : ''}
                     </div>
                   </div>
                   <div class="shrink-0 text-right">
-                    ${renderEtaDisplayHtml(nextDep)}
-                    <div class="text-[10px] font-semibold mt-0.5 text-slate-400">
-                      ${t('sched_badge')}
+                    <div class="text-sm font-extrabold tabular-nums accent-text">${distLabel}</div>
+                    <div class="flex items-center justify-end gap-1 mt-0.5">
+                      <span class="live-dot h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                      <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">${t('live_gps_badge')}</span>
+                      <span class="text-[10px] text-slate-400 tabular-nums">· ${ageLabel}</span>
                     </div>
                   </div>
                 </button>
@@ -3161,7 +3442,8 @@
           ${dir.stops.map((stop, idx) => {
             const isSelected = state.selectedStopId === stop.id;
             const saved = isStopBookmarked(route.id, state.directionIdx, stop.id);
-            const departures = isSelected ? getDeparturesForStop(route, state.directionIdx, stop) : [];
+            const etaInfo = isSelected ? getStopArrivalInfo(route, state.directionIdx, stop) : null;
+            const departures = etaInfo ? etaInfo.departures : [];
 
             return `
               <div id="stop-card-${escapeHtml(stop.id)}" onclick="selectStop('${escapeHtml(stop.id)}', false)" class="rounded-2xl border transition cursor-pointer ${isSelected ? 'accent-soft-bg accent-border shadow-sm' : 'theme-card theme-card-interactive'}">
@@ -3186,7 +3468,7 @@
 
                 ${isSelected ? `
                   <div class="px-3 pb-3 pt-1.5 ml-10 space-y-1.5 border-t accent-border">
-                    ${departures.map(dep => `
+                    ${departures.length > 0 ? departures.map(dep => `
                       <div class="theme-elevated flex items-center justify-between py-1.5 px-2.5 rounded-xl border">
                         <div class="flex items-center gap-2 min-w-0">
                           ${dep.isLive
@@ -3201,7 +3483,19 @@
                           ${renderEtaDisplayHtml(dep)}
                         </div>
                       </div>
-                    `).join('')}
+                    `).join('') : `
+                      <div class="theme-elevated flex items-center justify-between py-2.5 px-3 rounded-xl border">
+                        <div class="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+                          <svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+                          <span>${t(etaInfo && etaInfo.status ? etaInfo.status : 'no_service_now')}</span>
+                        </div>
+                        ${etaInfo && etaInfo.nextBusTime ? `
+                          <span class="theme-muted px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                            ${t('next_first_bus')} ${escapeHtml(etaInfo.nextBusTime)}
+                          </span>
+                        ` : ''}
+                      </div>
+                    `}
                   </div>
                 ` : ''}
               </div>
@@ -3249,9 +3543,40 @@
 
               if (!routeNum || !stopName) return '';
 
-              const deps = (cachedRoute && stop)
-                ? getDeparturesForStop(cachedRoute, item.dirIdx, stop)
-                : getScheduledDepartures(item.routeId, item.dirIdx, item.stopId, item.offsetMins || 0, item.headwayMins || 15, headsign, '');
+              let etaRightHtml = '';
+              if (state.bodsConnected && !cachedRoute) {
+                etaRightHtml = `<div class="text-[11px] font-semibold text-slate-400">${t('loading_timetable')}</div>`;
+              } else {
+                const etaInfo = (cachedRoute && stop)
+                  ? getStopArrivalInfo(cachedRoute, item.dirIdx, stop)
+                  : {
+                      departures: getScheduledDepartures(item.routeId, item.dirIdx, item.stopId, item.offsetMins || 0, item.headwayMins || 15, headsign, ''),
+                      status: 'ok',
+                      nextBusTime: null
+                    };
+                const deps = etaInfo.departures || [];
+                if (deps.length > 0) {
+                  etaRightHtml = `
+                    ${renderEtaDisplayHtml(deps[0])}
+                    ${deps[1] ? `
+                      <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                        ${formatCountdownText(deps[1].mins)} · ${formatClockTime(deps[1].arrivalDate)}
+                      </div>
+                    ` : ''}
+                  `;
+                } else {
+                  etaRightHtml = `
+                    <div class="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      ${t(etaInfo.status || 'no_service_now')}
+                    </div>
+                    ${etaInfo.nextBusTime ? `
+                      <div class="text-[10px] font-semibold text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                        ${t('next_first_bus')} ${escapeHtml(etaInfo.nextBusTime)}
+                      </div>
+                    ` : ''}
+                  `;
+                }
+              }
 
               const swipeKey = `${item.routeId}|${item.dirIdx}|${item.stopId}`;
 
@@ -3277,10 +3602,7 @@
                         <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${t('towards')} ${escapeHtml(headsign)}</div>
                       </div>
                       <div class="shrink-0 text-right">
-                        ${renderEtaDisplayHtml(deps[0])}
-                        <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
-                          ${formatCountdownText(deps[1].mins)} · ${formatClockTime(deps[1].arrivalDate)}
-                        </div>
+                        ${etaRightHtml}
                       </div>
                     </div>
                   </div>
@@ -3485,19 +3807,14 @@
         applyTheme();
         syncLayoutMode();
         initDraggableSplitter();
-        refreshNearbyFromFallback();
         updateChromeUI();
         renderPanel({ preserveScroll: false });
 
-        // Connect to live GitHub Pages BODS data (Prefix Index + Routes + Spatial Grid)
+        // Connect to live GitHub Pages BODS data (Prefix Index + Routes + Real Timetables)
         bootstrapBodsData();
-
-        if (window.matchMedia) {
-          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-            if (state.prefs.theme === 'auto') {
-              applyTheme();
-              if (state.activeTab === 'settings') renderPanel({ preserveScroll: true });
-            }
+        if (state.activeTab === 'nearby') {
+          startNearbyLivePolling();
+        }
           });
         }
 
