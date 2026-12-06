@@ -34,7 +34,7 @@
     };
   </script>
 
-  <!-- Essential CSS: Full-Surface Preset Themes, No-Zoom UI Lock, iOS Liquid Glass + Android Safe Cushion, Pure OSM Night Filter, Smart Numpad & Swipe-to-Delete -->
+  <!-- Essential CSS: Full-Surface Preset Themes, No-Zoom UI Lock, True iOS Liquid Glass + Android Safe Cushion, Pure OSM Night Filter, Smart Numpad & Swipe-to-Delete -->
   <style>
     :root {
       --sat: env(safe-area-inset-top, 0px);
@@ -42,6 +42,7 @@
       --sal: env(safe-area-inset-left, 0px);
       --sar: env(safe-area-inset-right, 0px);
       --key-h: 52px;
+      --header-clearance: calc(var(--sat) + 64px);
 
       /* Full-Surface Theme Tokens (Dynamically updated by JS for Light/Dark x 7 Presets) */
       --surface-page: #f3f5fc;
@@ -51,13 +52,13 @@
       --surface-muted: #e6ebf7;
       --surface-muted-hover: #d9e1f4;
       --surface-border: rgba(79, 95, 145, 0.16);
-      --surface-header: rgba(243, 245, 252, 0.84);
-      --surface-nav: rgba(255, 255, 255, 0.90);
+      --surface-header: rgba(243, 245, 252, 0.56);
+      --surface-nav: rgba(255, 255, 255, 0.82);
       --surface-numpad: #e9eef9;
       --surface-key: #ffffff;
       --surface-key-action: #dae2f4;
-      --surface-glass: rgba(247, 249, 255, 0.80);
-      --surface-glass-border: rgba(255, 255, 255, 0.65);
+      --surface-glass: rgba(247, 249, 255, 0.62);
+      --surface-glass-border: rgba(255, 255, 255, 0.68);
       --surface-scrim-rgb: 243, 245, 252;
 
       --accent: #4f46e5;
@@ -159,6 +160,7 @@
     }
 
     html, body {
+      background-color: var(--surface-page);
       overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
       -webkit-text-size-adjust: 100%;
@@ -189,32 +191,59 @@
       filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) saturate(85%);
     }
 
-    /* iOS Liquid Glass Floating Pill Aesthetic */
+    /* True iOS Liquid Glass Floating Pill Aesthetic */
     .liquid-glass {
       background: var(--surface-glass);
-      backdrop-filter: blur(22px) saturate(185%);
-      -webkit-backdrop-filter: blur(22px) saturate(185%);
+      backdrop-filter: blur(26px) saturate(210%);
+      -webkit-backdrop-filter: blur(26px) saturate(210%);
       border: 1px solid var(--surface-glass-border);
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.62);
     }
     .dark .liquid-glass {
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.16);
     }
 
+    /* True Floating Translucent Liquid Glass Header (Content Glides Underneath!) */
     .liquid-glass-header {
-      background: var(--surface-header);
-      border-color: var(--surface-border);
-      backdrop-filter: blur(24px) saturate(185%);
-      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 620;
+      background: linear-gradient(
+        to bottom,
+        rgba(var(--surface-scrim-rgb), 0.72) 0%,
+        var(--surface-header) 100%
+      );
+      border-bottom: 1px solid var(--surface-glass-border);
+      backdrop-filter: blur(28px) saturate(215%);
+      -webkit-backdrop-filter: blur(28px) saturate(215%);
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08), inset 0 -0.5px 0 rgba(255, 255, 255, 0.45);
       padding-top: calc(var(--sat) + 10px);
+    }
+    .dark .liquid-glass-header {
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 -0.5px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .liquid-glass-pill-btn {
+      background: var(--surface-glass);
+      border: 1px solid var(--surface-glass-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+    .dark .liquid-glass-pill-btn {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.30);
+    }
+
+    .header-safe-pad {
+      padding-top: var(--header-clearance);
     }
 
     .ios-top-scrim {
       height: calc(var(--sat) + 56px);
       background: linear-gradient(
         to bottom,
-        rgba(var(--surface-scrim-rgb), 0.86) 0%,
-        rgba(var(--surface-scrim-rgb), 0.42) 55%,
+        rgba(var(--surface-scrim-rgb), 0.80) 0%,
+        rgba(var(--surface-scrim-rgb), 0.36) 55%,
         rgba(var(--surface-scrim-rgb), 0) 100%
       );
     }
@@ -366,25 +395,23 @@
     <!-- ==================== MAIN SHEET / FULL-SCREEN PANEL ==================== -->
     <section id="sheet-section" class="relative flex flex-col flex-1 w-full min-h-0 overflow-hidden theme-page z-[580]">
 
-      <!-- iOS Liquid Glass Top Bar (Main 4 Tabs) -->
-      <header id="main-top-bar" class="liquid-glass-header shrink-0 px-4 pb-2.5 border-b flex items-center justify-between gap-2">
+      <!-- Floating Translucent iOS Liquid Glass Top Bar (Main 4 Tabs) -->
+      <header id="main-top-bar" class="liquid-glass-header px-4 pb-2.5 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="accent-bg flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold shadow-sm transition-colors">UK</span>
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
-              <span id="main-header-title" class="text-base font-extrabold tracking-tight truncate text-slate-900 dark:text-white">UKBus 英國巴士</span>
-              <span id="header-bods-badge" class="hidden px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold tracking-wide shrink-0">BODS</span>
-            </div>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span id="main-header-title" class="text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">UKBus</span>
+            <span id="header-bods-badge" class="hidden px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold tracking-wide shrink-0">BODS</span>
           </div>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="cycleEtaMode()" class="theme-muted-btn h-9 px-3 rounded-full border flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 active:scale-95 transition" title="Switch ETA Mode">
+          <button type="button" onclick="cycleEtaMode()" class="liquid-glass-pill-btn h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 active:scale-95 transition" title="Switch ETA Mode">
             <svg class="w-3.5 h-3.5 accent-text shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             <span class="js-eta-label whitespace-nowrap">倒數+時間</span>
           </button>
 
-          <button type="button" onclick="toggleLanguage()" class="js-lang-btn theme-muted-btn h-9 px-3 rounded-full border text-xs font-bold text-slate-800 dark:text-slate-100 active:scale-95 transition">
+          <button type="button" onclick="toggleLanguage()" class="js-lang-btn liquid-glass-pill-btn h-9 px-3 rounded-full text-xs font-bold text-slate-800 dark:text-slate-100 active:scale-95 transition">
             EN
           </button>
         </div>
@@ -473,7 +500,8 @@
       liveWorkerUrl: 'https://ukbus-live.waishing2702.workers.dev',
       maxVehicleAgeMs: 15 * 60 * 1000,
       livePollIntervalMs: 15000,
-      maxRenderedRoutes: 80
+      maxRenderedRoutes: 80,
+      defaultLocation: { lat: 53.5780, lng: -2.4290 } // Bolton Town Centre
     };
 
     /**
@@ -530,7 +558,7 @@
      */
     const I18N = {
       'zh-HK': {
-        app_title: 'UKBus 英國巴士',
+        app_title: 'UKBus',
         tab_nearby: '附近',
         tab_routes: '路線',
         tab_saved: '收藏',
@@ -636,11 +664,12 @@
         nearby_unmatched_route: '此路線暫未收錄於目前地區資料',
         go_to_routes: '瀏覽路線時間表',
         loading_timetable: '讀取時間表中...',
+        bus_plate_prefix: '車牌',
         bus_fleet_prefix: '車隊',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
-        app_title: 'UKBus Live',
+        app_title: 'UKBus',
         tab_nearby: 'Nearby',
         tab_routes: 'Routes',
         tab_saved: 'Saved',
@@ -746,13 +775,14 @@
         nearby_unmatched_route: 'Route timetable not in current regional feed',
         go_to_routes: 'Browse Route Timetables',
         loading_timetable: 'Loading timetable...',
-        bus_fleet_prefix: 'Bus',
+        bus_plate_prefix: 'Reg',
+        bus_fleet_prefix: 'Fleet',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
 
     /**
-     * 4. CURATED FULL-SURFACE COLOUR THEMES (7 Light + Dark Coordinated Palettes)
+     * 4. CURATED FULL-SURFACE COLOUR THEMES (7 Light + Dark Coordinated Palettes with Translucent Liquid Glass Header)
      */
     const COLOR_THEMES = {
       indigo: {
@@ -761,9 +791,9 @@
         light: {
           page: '#f3f5fc', card: '#ffffff', cardHover: '#eaf0fb', elevated: '#ffffff',
           muted: '#e6ebf7', mutedHover: '#d9e1f4', border: 'rgba(79, 95, 145, 0.16)',
-          header: 'rgba(243, 245, 252, 0.84)', nav: 'rgba(255, 255, 255, 0.90)',
+          header: 'rgba(243, 245, 252, 0.56)', nav: 'rgba(255, 255, 255, 0.84)',
           numpad: '#e9eef9', key: '#ffffff', keyAction: '#dae2f4',
-          glass: 'rgba(247, 249, 255, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
+          glass: 'rgba(247, 249, 255, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
           scrimRgb: '243, 245, 252',
           accent: '#4f46e5', accentHover: '#3730a3', accentFg: '#ffffff', accentText: '#4338ca',
           accentSoft: 'rgba(79, 70, 229, 0.11)', accentBorder: 'rgba(79, 70, 229, 0.34)',
@@ -772,9 +802,9 @@
         dark: {
           page: '#0b1020', card: '#131b32', cardHover: '#1a2544', elevated: '#1b2645',
           muted: '#17203a', mutedHover: '#212d4f', border: 'rgba(148, 163, 214, 0.15)',
-          header: 'rgba(11, 16, 32, 0.84)', nav: 'rgba(15, 22, 42, 0.92)',
+          header: 'rgba(11, 16, 32, 0.54)', nav: 'rgba(15, 22, 42, 0.86)',
           numpad: '#090e1c', key: '#192340', keyAction: '#233054',
-          glass: 'rgba(15, 23, 46, 0.78)', glassBorder: 'rgba(165, 180, 252, 0.16)',
+          glass: 'rgba(18, 27, 54, 0.58)', glassBorder: 'rgba(165, 180, 252, 0.22)',
           scrimRgb: '11, 16, 32',
           accent: '#6366f1', accentHover: '#4f46e5', accentFg: '#ffffff', accentText: '#a5b4fc',
           accentSoft: 'rgba(129, 140, 248, 0.18)', accentBorder: 'rgba(129, 140, 248, 0.38)',
@@ -787,9 +817,9 @@
         light: {
           page: '#fdf8eb', card: '#fffdf7', cardHover: '#f9efd6', elevated: '#ffffff',
           muted: '#f5ebd1', mutedHover: '#ecddb8', border: 'rgba(161, 120, 42, 0.18)',
-          header: 'rgba(253, 248, 235, 0.86)', nav: 'rgba(255, 252, 244, 0.92)',
+          header: 'rgba(253, 248, 235, 0.58)', nav: 'rgba(255, 252, 244, 0.86)',
           numpad: '#f6edd5', key: '#fffdf7', keyAction: '#ebdcb6',
-          glass: 'rgba(255, 251, 240, 0.82)', glassBorder: 'rgba(255, 255, 255, 0.70)',
+          glass: 'rgba(255, 251, 240, 0.64)', glassBorder: 'rgba(255, 255, 255, 0.72)',
           scrimRgb: '253, 248, 235',
           accent: '#eab308', accentHover: '#ca8a04', accentFg: '#111827', accentText: '#a16207',
           accentSoft: 'rgba(234, 179, 8, 0.16)', accentBorder: 'rgba(202, 138, 4, 0.40)',
@@ -798,9 +828,9 @@
         dark: {
           page: '#17130a', card: '#231d10', cardHover: '#2e2615', elevated: '#312817',
           muted: '#292213', mutedHover: '#362d1a', border: 'rgba(250, 204, 21, 0.15)',
-          header: 'rgba(23, 19, 10, 0.86)', nav: 'rgba(29, 24, 13, 0.92)',
+          header: 'rgba(23, 19, 10, 0.56)', nav: 'rgba(29, 24, 13, 0.86)',
           numpad: '#120f08', key: '#2a2213', keyAction: '#3a301c',
-          glass: 'rgba(32, 26, 14, 0.80)', glassBorder: 'rgba(250, 204, 21, 0.18)',
+          glass: 'rgba(35, 28, 15, 0.60)', glassBorder: 'rgba(250, 204, 21, 0.22)',
           scrimRgb: '23, 19, 10',
           accent: '#facc15', accentHover: '#eab308', accentFg: '#111827', accentText: '#fde047',
           accentSoft: 'rgba(250, 204, 21, 0.17)', accentBorder: 'rgba(250, 204, 21, 0.38)',
@@ -813,9 +843,9 @@
         light: {
           page: '#eff7fd', card: '#ffffff', cardHover: '#e3f1fb', elevated: '#ffffff',
           muted: '#e0effa', mutedHover: '#cfe6f7', border: 'rgba(14, 116, 176, 0.16)',
-          header: 'rgba(239, 247, 253, 0.85)', nav: 'rgba(252, 254, 255, 0.90)',
+          header: 'rgba(239, 247, 253, 0.56)', nav: 'rgba(252, 254, 255, 0.84)',
           numpad: '#e3f0fa', key: '#ffffff', keyAction: '#cfe4f5',
-          glass: 'rgba(244, 250, 255, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
+          glass: 'rgba(244, 250, 255, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
           scrimRgb: '239, 247, 253',
           accent: '#0284c7', accentHover: '#0369a1', accentFg: '#ffffff', accentText: '#0369a1',
           accentSoft: 'rgba(2, 132, 199, 0.12)', accentBorder: 'rgba(2, 132, 199, 0.36)',
@@ -824,9 +854,9 @@
         dark: {
           page: '#071522', card: '#0f2236', cardHover: '#152f4a', elevated: '#173350',
           muted: '#12283f', mutedHover: '#1b3857', border: 'rgba(125, 211, 252, 0.15)',
-          header: 'rgba(7, 21, 34, 0.84)', nav: 'rgba(11, 27, 43, 0.92)',
+          header: 'rgba(7, 21, 34, 0.54)', nav: 'rgba(11, 27, 43, 0.86)',
           numpad: '#06111c', key: '#132b42', keyAction: '#1c3b59',
-          glass: 'rgba(12, 30, 48, 0.78)', glassBorder: 'rgba(125, 211, 252, 0.18)',
+          glass: 'rgba(14, 34, 54, 0.58)', glassBorder: 'rgba(125, 211, 252, 0.22)',
           scrimRgb: '7, 21, 34',
           accent: '#0ea5e9', accentHover: '#0284c7', accentFg: '#ffffff', accentText: '#7dd3fc',
           accentSoft: 'rgba(56, 189, 248, 0.18)', accentBorder: 'rgba(56, 189, 248, 0.38)',
@@ -839,9 +869,9 @@
         light: {
           page: '#eff9f3', card: '#ffffff', cardHover: '#e1f3e9', elevated: '#ffffff',
           muted: '#dff1e7', mutedHover: '#cde8da', border: 'rgba(16, 120, 82, 0.16)',
-          header: 'rgba(239, 249, 243, 0.85)', nav: 'rgba(252, 255, 253, 0.90)',
+          header: 'rgba(239, 249, 243, 0.56)', nav: 'rgba(252, 255, 253, 0.84)',
           numpad: '#e2f2e9', key: '#ffffff', keyAction: '#cde6d8',
-          glass: 'rgba(244, 252, 247, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
+          glass: 'rgba(244, 252, 247, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
           scrimRgb: '239, 249, 243',
           accent: '#059669', accentHover: '#047857', accentFg: '#ffffff', accentText: '#047857',
           accentSoft: 'rgba(5, 150, 105, 0.12)', accentBorder: 'rgba(5, 150, 105, 0.36)',
@@ -850,9 +880,9 @@
         dark: {
           page: '#071813', card: '#0f2720', cardHover: '#16362c', elevated: '#183a30',
           muted: '#122e26', mutedHover: '#1c4036', border: 'rgba(110, 231, 183, 0.15)',
-          header: 'rgba(7, 24, 19, 0.84)', nav: 'rgba(11, 31, 25, 0.92)',
+          header: 'rgba(7, 24, 19, 0.54)', nav: 'rgba(11, 31, 25, 0.86)',
           numpad: '#06130f', key: '#143129', keyAction: '#1e453a',
-          glass: 'rgba(12, 34, 28, 0.78)', glassBorder: 'rgba(110, 231, 183, 0.18)',
+          glass: 'rgba(14, 38, 31, 0.58)', glassBorder: 'rgba(110, 231, 183, 0.22)',
           scrimRgb: '7, 24, 19',
           accent: '#10b981', accentHover: '#059669', accentFg: '#052e16', accentText: '#6ee7b7',
           accentSoft: 'rgba(52, 211, 153, 0.18)', accentBorder: 'rgba(52, 211, 153, 0.38)',
@@ -865,9 +895,9 @@
         light: {
           page: '#fdf3f4', card: '#ffffff', cardHover: '#fae4e7', elevated: '#ffffff',
           muted: '#f8e2e5', mutedHover: '#f3cfd4', border: 'rgba(185, 45, 65, 0.16)',
-          header: 'rgba(253, 243, 244, 0.85)', nav: 'rgba(255, 252, 252, 0.90)',
+          header: 'rgba(253, 243, 244, 0.56)', nav: 'rgba(255, 252, 252, 0.84)',
           numpad: '#f9e5e8', key: '#ffffff', keyAction: '#f2d0d6',
-          glass: 'rgba(255, 246, 247, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
+          glass: 'rgba(255, 246, 247, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
           scrimRgb: '253, 243, 244',
           accent: '#dc2626', accentHover: '#b91c1c', accentFg: '#ffffff', accentText: '#b91c1c',
           accentSoft: 'rgba(220, 38, 38, 0.11)', accentBorder: 'rgba(220, 38, 38, 0.35)',
@@ -876,9 +906,9 @@
         dark: {
           page: '#1b0c10', card: '#2a141a', cardHover: '#381b23', elevated: '#3c1e26',
           muted: '#31171f', mutedHover: '#42202a', border: 'rgba(252, 165, 165, 0.15)',
-          header: 'rgba(27, 12, 16, 0.85)', nav: 'rgba(34, 15, 21, 0.92)',
+          header: 'rgba(27, 12, 16, 0.54)', nav: 'rgba(34, 15, 21, 0.86)',
           numpad: '#15090d', key: '#331921', keyAction: '#47232e',
-          glass: 'rgba(38, 17, 23, 0.78)', glassBorder: 'rgba(252, 165, 165, 0.18)',
+          glass: 'rgba(42, 19, 26, 0.58)', glassBorder: 'rgba(252, 165, 165, 0.22)',
           scrimRgb: '27, 12, 16',
           accent: '#ef4444', accentHover: '#dc2626', accentFg: '#ffffff', accentText: '#fca5a5',
           accentSoft: 'rgba(248, 113, 113, 0.18)', accentBorder: 'rgba(248, 113, 113, 0.38)',
@@ -891,9 +921,9 @@
         light: {
           page: '#f6f2fd', card: '#ffffff', cardHover: '#ede4fb', elevated: '#ffffff',
           muted: '#eae1fa', mutedHover: '#dcd0f6', border: 'rgba(116, 72, 195, 0.16)',
-          header: 'rgba(246, 242, 253, 0.85)', nav: 'rgba(253, 252, 255, 0.90)',
+          header: 'rgba(246, 242, 253, 0.56)', nav: 'rgba(253, 252, 255, 0.84)',
           numpad: '#ede5fa', key: '#ffffff', keyAction: '#ded2f5',
-          glass: 'rgba(249, 246, 255, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.65)',
+          glass: 'rgba(249, 246, 255, 0.62)', glassBorder: 'rgba(255, 255, 255, 0.68)',
           scrimRgb: '246, 242, 253',
           accent: '#7c3aed', accentHover: '#6d28d9', accentFg: '#ffffff', accentText: '#6d28d9',
           accentSoft: 'rgba(124, 58, 237, 0.11)', accentBorder: 'rgba(124, 58, 237, 0.36)',
@@ -902,9 +932,9 @@
         dark: {
           page: '#130c21', card: '#1f1534', cardHover: '#2b1d47', elevated: '#2e204c',
           muted: '#25193d', mutedHover: '#332354', border: 'rgba(196, 181, 253, 0.15)',
-          header: 'rgba(19, 12, 33, 0.85)', nav: 'rgba(24, 16, 42, 0.92)',
+          header: 'rgba(19, 12, 33, 0.54)', nav: 'rgba(24, 16, 42, 0.86)',
           numpad: '#0f091a', key: '#271b40', keyAction: '#372659',
-          glass: 'rgba(28, 18, 48, 0.78)', glassBorder: 'rgba(196, 181, 253, 0.18)',
+          glass: 'rgba(32, 21, 54, 0.58)', glassBorder: 'rgba(196, 181, 253, 0.22)',
           scrimRgb: '19, 12, 33',
           accent: '#8b5cf6', accentHover: '#7c3aed', accentFg: '#ffffff', accentText: '#c4b5fd',
           accentSoft: 'rgba(167, 139, 250, 0.18)', accentBorder: 'rgba(167, 139, 250, 0.38)',
@@ -917,9 +947,9 @@
         light: {
           page: '#f4f4f6', card: '#ffffff', cardHover: '#eaeaee', elevated: '#ffffff',
           muted: '#e6e6ea', mutedHover: '#dadae0', border: 'rgba(24, 24, 27, 0.12)',
-          header: 'rgba(244, 244, 246, 0.86)', nav: 'rgba(255, 255, 255, 0.92)',
+          header: 'rgba(244, 244, 246, 0.58)', nav: 'rgba(255, 255, 255, 0.86)',
           numpad: '#e9e9ed', key: '#ffffff', keyAction: '#dcdce2',
-          glass: 'rgba(250, 250, 252, 0.82)', glassBorder: 'rgba(255, 255, 255, 0.68)',
+          glass: 'rgba(250, 250, 252, 0.64)', glassBorder: 'rgba(255, 255, 255, 0.70)',
           scrimRgb: '244, 244, 246',
           accent: '#18181b', accentHover: '#3f3f46', accentFg: '#ffffff', accentText: '#18181b',
           accentSoft: 'rgba(24, 24, 27, 0.09)', accentBorder: 'rgba(24, 24, 27, 0.28)',
@@ -928,9 +958,9 @@
         dark: {
           page: '#000000', card: '#141417', cardHover: '#1f1f24', elevated: '#222227',
           muted: '#1a1a1f', mutedHover: '#27272e', border: 'rgba(255, 255, 255, 0.12)',
-          header: 'rgba(0, 0, 0, 0.84)', nav: 'rgba(10, 10, 12, 0.92)',
+          header: 'rgba(0, 0, 0, 0.54)', nav: 'rgba(10, 10, 12, 0.86)',
           numpad: '#09090b', key: '#1c1c21', keyAction: '#2b2b33',
-          glass: 'rgba(18, 18, 22, 0.80)', glassBorder: 'rgba(255, 255, 255, 0.15)',
+          glass: 'rgba(22, 22, 26, 0.60)', glassBorder: 'rgba(255, 255, 255, 0.18)',
           scrimRgb: '0, 0, 0',
           accent: '#f4f4f5', accentHover: '#d4d4d8', accentFg: '#09090b', accentText: '#f4f4f5',
           accentSoft: 'rgba(244, 244, 245, 0.14)', accentBorder: 'rgba(244, 244, 245, 0.34)',
@@ -1289,7 +1319,7 @@
     window.UKBusPrefixIndex = RoutePrefixIndex;
 
     /**
-     * 7. APPLICATION STATE
+     * 7. APPLICATION STATE & HUMAN-READABLE FORMATTERS
      */
     const DEFAULT_PREFS = {
       lang: 'zh-HK',
@@ -1404,6 +1434,60 @@
         .replace(/"/g, '&quot;');
     }
 
+    /**
+     * Format raw BODS VehicleRef for passengers:
+     * - Prefer extracting UK registration plate (e.g. "505_-_YX69NTG" -> "車牌 YX69 NTG", "YY24EKJ" -> "車牌 YY24 EKJ")
+     * - Otherwise show fleet number cleanly (e.g. "4035" -> "車隊 4035")
+     */
+    function formatVehicleLabel(rawRef) {
+      const raw = String(rawRef || '').trim();
+      if (!raw) return '';
+
+      // 1. Standard UK 2001+ format (e.g. YY24EKJ, YX69NTG, 505_-_YX69NTG)
+      const currentPlate = raw.match(/(?:^|[^A-Z0-9])([A-Z]{2}[0-9]{2})[\s_-]*([A-Z]{3})(?:$|[^A-Z0-9])/i);
+      if (currentPlate) {
+        const plate = `${currentPlate[1].toUpperCase()} ${currentPlate[2].toUpperCase()}`;
+        return `${t('bus_plate_prefix')} ${plate}`;
+      }
+
+      // 2. Older UK prefix registration (e.g. Y123ABC)
+      const prefixPlate = raw.match(/(?:^|[^A-Z0-9])([A-Z][0-9]{1,3})[\s_-]*([A-Z]{3})(?:$|[^A-Z0-9])/i);
+      if (prefixPlate) {
+        const plate = `${prefixPlate[1].toUpperCase()} ${prefixPlate[2].toUpperCase()}`;
+        return `${t('bus_plate_prefix')} ${plate}`;
+      }
+
+      // 3. Fallback to clean fleet number
+      const cleaned = raw.replace(/[_]+/g, ' ').replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!cleaned) return '';
+      return `${t('bus_fleet_prefix')} ${cleaned}`;
+    }
+
+    /**
+     * Clean stop indicator for passengers:
+     * - Hide meaningless UK NaPTAN SMS / ATCO codes (e.g. "MANPAGAM", "MANJWGAP", "1800SB0451")
+     * - Preserve human-useful stands, stops, bays & directions (e.g. "Stand C", "Stop E", "Northbound")
+     */
+    function formatStopIndicator(rawInd) {
+      const s = String(rawInd || '').trim();
+      if (!s) return '';
+
+      if (/^(northbound|southbound|eastbound|westbound|inbound|outbound|terminus|arrival|departure|clockwise|anticlockwise|outside|opposite|adjacent|entrance|interchange)$/i.test(s)) {
+        return s;
+      }
+
+      if (!/\s/.test(s)) {
+        // 6+ pure letters (not a known English direction word) -> NaPTAN SMS code like MANPAGAM
+        if (/^[A-Za-z]{6,}$/.test(s)) return '';
+        // 6+ pure digits or 7+ mixed alphanumeric without spaces -> ATCO / internal stop code
+        if (/^\d{6,}$/.test(s) || (/^[A-Za-z0-9]{7,}$/.test(s) && /\d/.test(s) && /[A-Za-z]/.test(s))) {
+          return '';
+        }
+      }
+
+      return s;
+    }
+
     function haversineKm(lat1, lng1, lat2, lng2) {
       const R = 6371;
       const toRad = (deg) => (deg * Math.PI) / 180;
@@ -1412,6 +1496,56 @@
       const a = Math.sin(dLat / 2) ** 2 +
                 Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function findNearestStop(stops, customRef = null) {
+      if (!Array.isArray(stops) || stops.length === 0) return null;
+      const refPt = customRef || state.userLocation || BODS_CONFIG.defaultLocation;
+      let best = stops[0];
+      let minDist = Infinity;
+      for (const st of stops) {
+        if (typeof st.lat !== 'number' || typeof st.lng !== 'number') continue;
+        const d = haversineKm(refPt.lat, refPt.lng, st.lat, st.lng);
+        if (d < minDist) {
+          minDist = d;
+          best = st;
+        }
+      }
+      return best;
+    }
+
+    /**
+     * Center the expanded stop card completely inside the stop list scroll area
+     * (never clips the bottom ETA rows and never scrolls the outer iOS viewport).
+     */
+    function centerSelectedStopInList(stopId, smooth = true) {
+      if (!stopId) return;
+      const doScroll = () => {
+        const container = document.querySelector('#panel-content [data-scroll-area]');
+        const card = document.getElementById(`stop-card-${stopId}`);
+        if (!container || !card) return;
+
+        const cRect = container.getBoundingClientRect();
+        const elRect = card.getBoundingClientRect();
+        if (cRect.height <= 0 || elRect.height <= 0) return;
+
+        const cardTopInScroll = (elRect.top - cRect.top) + container.scrollTop;
+        let targetTop;
+        if (elRect.height >= cRect.height - 16) {
+          // If card is taller than viewport, align cleanly to top with small margin
+          targetTop = Math.max(0, cardTopInScroll - 12);
+        } else {
+          // Center the full expanded card dead-middle in the visible scroll viewport
+          const cardCenter = cardTopInScroll + (elRect.height / 2);
+          targetTop = Math.max(0, cardCenter - (cRect.height / 2));
+        }
+
+        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+        const clampedTop = Math.min(maxScroll, targetTop);
+        container.scrollTo({ top: clampedTop, behavior: smooth ? 'smooth' : 'auto' });
+      };
+
+      requestAnimationFrame(() => requestAnimationFrame(doScroll));
     }
 
     function formatDistance(km) {
@@ -1623,7 +1757,7 @@
         return;
       }
 
-      const refPoint = state.userLocation || { lat: 53.5780, lng: -2.4290 };
+      const refPoint = state.userLocation || BODS_CONFIG.defaultLocation;
       const latPad = 0.045;
       const lngPad = 0.075;
       const bbox = `${(refPoint.lng - lngPad).toFixed(4)},${(refPoint.lat - latPad).toFixed(4)},${(refPoint.lng + lngPad).toFixed(4)},${(refPoint.lat + latPad).toFixed(4)}`;
@@ -1859,7 +1993,6 @@
       const nowMs = Date.now();
 
       for (const v of cache.vehicles) {
-        // Basic direction filter when vehicle has destination text
         const vDest = (v.destination || '').toLowerCase();
         if (vDest && otherHeadLower && dirHeadLower) {
           const matchesThis = dirHeadLower.includes(vDest.slice(0, 6)) || vDest.includes(dirHeadLower.slice(0, 6));
@@ -1867,7 +2000,6 @@
           if (matchesOther && !matchesThis) continue;
         }
 
-        // Snap vehicle to nearest stop in this direction
         let nearestIdx = 0;
         let nearestDist = Infinity;
         for (let i = 0; i < dir.stops.length; i++) {
@@ -1878,7 +2010,6 @@
           }
         }
 
-        // Only consider buses near the corridor (< 1.5km) and upstream of or at our stop
         if (nearestDist > 1.5) continue;
         if (nearestIdx > stopIndex) continue;
 
@@ -1923,10 +2054,8 @@
       const { wd, minsOfDay } = getLondonTimeParts(now);
       const offsetMins = stop.offsetMins || 0;
 
-      // 1. Live GPS arrivals (Cloudflare Worker)
       const liveEstimates = computeLiveGpsEstimatesForStop(route, dirIdx, stop);
 
-      // 2. Scheduled arrivals (Real BODS Timetable if present, else realistic 05:30–23:30 fallback)
       let schedDepartures = [];
       let status = 'ok';
       let nextFirstBus = null;
@@ -1940,7 +2069,6 @@
 
         const upcomingMins = [];
 
-        // Check post-midnight trips from yesterday's service day (>= 1440)
         for (const depM of yestList) {
           const arrM = depM + offsetMins;
           if (arrM >= 1440) {
@@ -1951,7 +2079,6 @@
           }
         }
 
-        // Check today's trips
         for (const depM of todayList) {
           const arrM = depM + offsetMins;
           const diff = arrM - minsOfDay;
@@ -1975,10 +2102,9 @@
           nextFirstBus = findNextFirstBusText(dir.sched, wd, offsetMins);
         }
       } else {
-        // Fallback demo schedule (05:30 - 23:30)
         const headway = dir.headwayMins || 15;
-        const firstDep = 330;  // 05:30
-        const lastDep = 1410;  // 23:30
+        const firstDep = 330;
+        const lastDep = 1410;
         const upcoming = [];
         for (let depM = firstDep; depM <= lastDep; depM += headway) {
           const diff = (depM + offsetMins) - minsOfDay;
@@ -1999,7 +2125,6 @@
         }
       }
 
-      // 3. Merge live GPS + scheduled (avoid double-counting very close times)
       const merged = [...liveEstimates];
       for (const sd of schedDepartures) {
         const dupLive = merged.some(lv => Math.abs(lv.mins - sd.mins) <= 3);
@@ -2093,7 +2218,7 @@
       map = L.map('map', {
         zoomControl: false,
         attributionControl: true
-      }).setView([53.5780, -2.4290], 13);
+      }).setView([BODS_CONFIG.defaultLocation.lat, BODS_CONFIG.defaultLocation.lng], 13);
 
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
@@ -2124,11 +2249,9 @@
       const coords = dir.stops.map(s => [s.lat, s.lng]);
       const lineColor = (route.color === '#FFCC00') ? '#EAB308' : (route.color || '#4F46E5');
 
-      // Outer casing + route polyline
       L.polyline(coords, { color: '#ffffff', weight: 8, opacity: 0.75 }).addTo(routeLayerGroup);
       L.polyline(coords, { color: lineColor, weight: 5, opacity: 0.95 }).addTo(routeLayerGroup);
 
-      // Stop markers
       dir.stops.forEach((stop, idx) => {
         const isSelected = stop.id === state.selectedStopId;
         const isEnd = idx === 0 || idx === dir.stops.length - 1;
@@ -2197,8 +2320,9 @@
           iconSize: [54, 24],
           iconAnchor: [27, 12]
         });
+        const vehicleText = formatVehicleLabel(v.vehicleRef) || route.number;
         const label = [
-          v.vehicleRef ? `${t('bus_fleet_prefix')} ${v.vehicleRef}` : route.number,
+          vehicleText,
           v.destination ? `${t('towards')} ${v.destination}` : '',
           formatAgeText(v.ageSec || 0)
         ].filter(Boolean).join(' · ');
@@ -2257,7 +2381,8 @@
         pill.classList.add('hidden');
         return;
       }
-      pill.textContent = `${stop.name}${stop.indicator ? ' · ' + stop.indicator : ''}`;
+      const cleanInd = formatStopIndicator(stop.indicator);
+      pill.textContent = cleanInd ? `${stop.name} · ${cleanInd}` : stop.name;
       pill.classList.remove('hidden');
     }
 
@@ -2297,7 +2422,7 @@
           operator: route ? route.operator : '',
           headsign: dir ? dir.headsign : '',
           stopName: stop ? stop.name : '',
-          indicator: stop ? stop.indicator : ''
+          indicator: stop ? formatStopIndicator(stop.indicator) : ''
         });
         saveBookmarks();
         showToast(t('toast_saved'));
@@ -2462,7 +2587,6 @@
         }
       }
 
-      // Main header & route header titles
       const mainTitle = document.getElementById('main-header-title');
       if (mainTitle) mainTitle.textContent = t('app_title');
 
@@ -2476,14 +2600,12 @@
         }
       }
 
-      // ETA mode labels & language buttons
       const etaLabelKey = state.prefs.etaMode === 'both'
         ? 'eta_mode_both'
         : (state.prefs.etaMode === 'countdown' ? 'eta_mode_countdown' : 'eta_mode_time');
       document.querySelectorAll('.js-eta-label').forEach(el => { el.textContent = t(etaLabelKey); });
       document.querySelectorAll('.js-lang-btn').forEach(el => { el.textContent = state.prefs.lang === 'zh-HK' ? 'EN' : '繁'; });
 
-      // Static i18n nodes
       document.querySelectorAll('[data-i18n]').forEach(el => {
         el.textContent = t(el.getAttribute('data-i18n'));
       });
@@ -2491,7 +2613,6 @@
         el.innerHTML = t(el.getAttribute('data-i18n-html'));
       });
 
-      // Bottom nav active state
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const tab = btn.getAttribute('data-tab');
         const active = !inRoute && state.activeTab === tab;
@@ -2555,12 +2676,16 @@
       const safeDirIdx = (route.directions && route.directions[dirIdx]) ? dirIdx : 0;
       state.directionIdx = safeDirIdx;
       const dir = route.directions[safeDirIdx];
+
+      // Auto-select the closest stop to user if no explicit target stop was passed
       if (!state.selectedStopId && dir && dir.stops && dir.stops.length > 0) {
-        state.selectedStopId = dir.stops[0].id;
+        const nearest = findNearestStop(dir.stops);
+        state.selectedStopId = nearest ? nearest.id : dir.stops[0].id;
       }
 
       updateChromeUI();
       renderPanel({ preserveScroll: false });
+      centerSelectedStopInList(state.selectedStopId, false);
 
       setTimeout(() => {
         ensureMapInitialized();
@@ -2585,14 +2710,28 @@
         return;
       }
 
-      // Open the matched route, then auto-select the best direction & closest stop to this bus/user
-      await openRoute(v.matchedRouteId, 0, null);
-      const route = getRouteById(v.matchedRouteId);
-      if (!route || !route.directions || route.directions.length === 0) return;
+      // Preload route detail so we can jump straight into the right direction & nearest stop in one clean pass
+      let route = getRouteById(v.matchedRouteId);
+      if (!route) {
+        stopNearbyLivePolling();
+        state.activeRouteId = v.matchedRouteId;
+        state.loadingRouteId = v.matchedRouteId;
+        state.routeLoadError = false;
+        updateChromeUI();
+        renderPanel({ preserveScroll: false });
+        try {
+          route = await fetchRouteDetail(v.matchedRouteId);
+        } catch {
+          state.loadingRouteId = null;
+          state.routeLoadError = true;
+          renderPanel({ preserveScroll: false });
+          return;
+        }
+      }
 
       let bestDir = 0;
       const vDest = (v.destination || '').toLowerCase();
-      if (vDest && route.directions.length > 1) {
+      if (vDest && route.directions && route.directions.length > 1) {
         const d0 = (route.directions[0].headsign || '').toLowerCase();
         const d1 = (route.directions[1].headsign || '').toLowerCase();
         if (d1.includes(vDest.slice(0, 6)) && !d0.includes(vDest.slice(0, 6))) {
@@ -2600,26 +2739,9 @@
         }
       }
 
-      const dir = route.directions[bestDir];
-      const refPt = state.userLocation || { lat: v.lat, lng: v.lng };
-      let closestStop = dir.stops[0];
-      let minDist = Infinity;
-      for (const st of dir.stops) {
-        const d = haversineKm(refPt.lat, refPt.lng, st.lat, st.lng);
-        if (d < minDist) {
-          minDist = d;
-          closestStop = st;
-        }
-      }
-
-      state.directionIdx = bestDir;
-      state.selectedStopId = closestStop ? closestStop.id : null;
-      updateChromeUI();
-      renderPanel({ preserveScroll: false });
-      if (map) {
-        renderRouteOnMap(route, bestDir, false);
-        if (closestStop) flyToStop(closestStop);
-      }
+      const dir = route.directions[bestDir] || route.directions[0];
+      const closestStop = findNearestStop(dir ? dir.stops : [], state.userLocation || { lat: v.lat, lng: v.lng });
+      await openRoute(v.matchedRouteId, bestDir, closestStop ? closestStop.id : null);
     }
 
     function exitRouteView() {
@@ -2655,13 +2777,7 @@
       state.selectedStopId = stopId;
       renderPanel({ preserveScroll: true });
       flyToStop(stop);
-
-      if (fromMap) {
-        setTimeout(() => {
-          const el = document.getElementById(`stop-card-${stopId}`);
-          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 60);
-      }
+      centerSelectedStopInList(stopId, true);
     }
 
     function flipRouteDirection() {
@@ -2670,34 +2786,38 @@
 
       state.directionIdx = (state.directionIdx + 1) % route.directions.length;
       const dir = route.directions[state.directionIdx];
-      state.selectedStopId = (dir && dir.stops && dir.stops[0]) ? dir.stops[0].id : null;
+      const nearest = findNearestStop(dir ? dir.stops : []);
+      state.selectedStopId = nearest ? nearest.id : null;
 
       updateChromeUI();
       renderPanel({ preserveScroll: false });
+      centerSelectedStopInList(state.selectedStopId, false);
       if (map) {
         renderRouteOnMap(route, state.directionIdx, true);
       }
     }
 
-    function locateUser() {
+    function locateUser(silent = false) {
       if (!navigator.geolocation) {
-        showToast(t('toast_loc_denied'));
+        if (!silent) showToast(t('toast_loc_denied'));
         return;
       }
-      showToast(t('toast_locating'));
+      if (!silent) showToast(t('toast_locating'));
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           state.userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          showToast(t('toast_located'));
+          if (!silent) showToast(t('toast_located'));
           if (state.activeRouteId && map) {
             renderUserLocationMarker();
-            map.flyTo([state.userLocation.lat, state.userLocation.lng], 15, { duration: 0.6 });
+            if (!silent) {
+              map.flyTo([state.userLocation.lat, state.userLocation.lng], 15, { duration: 0.6 });
+            }
           } else if (state.activeTab === 'nearby') {
             refreshNearbyLiveBuses(true);
           }
         },
         () => {
-          showToast(t('toast_loc_denied'));
+          if (!silent) showToast(t('toast_loc_denied'));
         },
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
       );
@@ -2856,6 +2976,7 @@
       } else {
         const cards = vehicles.map((v, idx) => {
           const dest = v.destination || v.matchedOut || v.matchedOperator;
+          const vehLabel = formatVehicleLabel(v.vehicleRef);
           return `
             <button type="button" onclick="openNearbyVehicle(${idx})"
                     class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm flex items-center gap-3 active:scale-[0.99] transition">
@@ -2868,9 +2989,9 @@
                   <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(t('towards'))}</span>
                   <span class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(dest)}</span>
                 </div>
-                <div class="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                   <span class="truncate">${escapeHtml(v.matchedOperator)}</span>
-                  ${v.vehicleRef ? `<span class="shrink-0 opacity-75">· #${escapeHtml(v.vehicleRef)}</span>` : ''}
+                  ${vehLabel ? `<span class="shrink-0 opacity-85">· ${escapeHtml(vehLabel)}</span>` : ''}
                 </div>
               </div>
               <div class="shrink-0 text-right">
@@ -2901,22 +3022,20 @@
       }
 
       return `
-        <div class="flex-1 flex flex-col min-h-0">
-          <div class="px-4 pt-3 pb-2.5 shrink-0 max-w-2xl mx-auto w-full">
+        <div data-scroll-area class="flex-1 overflow-y-auto header-safe-pad">
+          <div class="px-4 pt-2 pb-2.5 max-w-2xl mx-auto w-full">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">${escapeHtml(t('nearby_live_title'))}</h1>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">${escapeHtml(subText)}</p>
               </div>
-              <button type="button" onclick="locateUser()" class="theme-muted-btn shrink-0 px-3 py-2 rounded-xl border text-xs font-bold accent-text flex items-center gap-1.5 active:scale-95 transition">
+              <button type="button" onclick="locateUser(false)" class="theme-muted-btn shrink-0 px-3 py-2 rounded-xl border text-xs font-bold accent-text flex items-center gap-1.5 active:scale-95 transition">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3m-5 0a5 5 0 11-10 0 5 5 0 0110 0z"/></svg>
                 <span>${escapeHtml(t('nearby_use_gps_btn'))}</span>
               </button>
             </div>
           </div>
-          <div data-scroll-area class="flex-1 overflow-y-auto pt-1">
-            ${bodyHtml}
-          </div>
+          ${bodyHtml}
         </div>`;
     }
 
@@ -3042,9 +3161,9 @@
 
       return `
         <div class="flex-1 flex flex-col min-h-0">
-          <div class="px-4 pt-3 pb-2 space-y-2.5 shrink-0 max-w-2xl mx-auto w-full">
+          <div class="header-safe-pad px-4 pb-2 space-y-2.5 shrink-0 max-w-2xl mx-auto w-full">
             <!-- Mode Switcher: Route Number vs Place/Stop -->
-            <div class="theme-muted p-1 rounded-xl border grid grid-cols-2 gap-1">
+            <div class="theme-muted p-1 rounded-xl border grid grid-cols-2 gap-1 mt-1">
               <button type="button" onclick="setSearchMode('route')"
                       class="py-1.5 rounded-lg text-xs font-bold transition ${state.searchMode === 'route' ? 'theme-card shadow-sm text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}">
                 ${escapeHtml(t('search_mode_route'))}
@@ -3076,7 +3195,7 @@
     function renderSavedTabHtml() {
       if (state.savedStops.length === 0) {
         return `
-          <div class="flex-1 flex flex-col items-center justify-center text-center px-8">
+          <div class="flex-1 flex flex-col items-center justify-center text-center px-8 header-safe-pad">
             <div class="theme-muted w-16 h-16 rounded-2xl border flex items-center justify-center text-3xl mb-4">☆</div>
             <h2 class="text-base font-extrabold text-slate-900 dark:text-white mb-1.5">${escapeHtml(t('saved_empty_title'))}</h2>
             <p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed">${escapeHtml(t('saved_empty_desc'))}</p>
@@ -3088,6 +3207,7 @@
 
       const cards = state.savedStops.map(item => {
         const route = getRouteById(item.routeId);
+        const cleanInd = formatStopIndicator(item.indicator);
         let rightEtaHtml = `<span class="text-xs font-semibold text-slate-400">${escapeHtml(t('loading_timetable'))}</span>`;
 
         if (route && route.directions && route.directions[item.dirIdx]) {
@@ -3128,7 +3248,7 @@
                 <div class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(item.stopName)}</div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                   ${escapeHtml(t('towards'))} ${escapeHtml(item.headsign)}
-                  ${item.indicator ? ` · ${escapeHtml(item.indicator)}` : ''}
+                  ${cleanInd ? ` · ${escapeHtml(cleanInd)}` : ''}
                 </div>
               </div>
               <div class="shrink-0 text-right">
@@ -3139,8 +3259,8 @@
       }).join('');
 
       return `
-        <div data-scroll-area class="flex-1 overflow-y-auto px-4 py-3.5 space-y-2.5 max-w-2xl mx-auto w-full">
-          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 mb-2">${escapeHtml(t('tab_saved'))}</h1>
+        <div data-scroll-area class="flex-1 overflow-y-auto header-safe-pad px-4 pb-6 space-y-2.5 max-w-2xl mx-auto w-full">
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-2 mb-1">${escapeHtml(t('tab_saved'))}</h1>
           ${cards}
         </div>`;
     }
@@ -3169,8 +3289,8 @@
         : `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold">DEMO</span>`;
 
       return `
-        <div data-scroll-area class="flex-1 overflow-y-auto px-4 py-4 space-y-4 max-w-2xl mx-auto w-full">
-          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5">${escapeHtml(t('tab_settings'))}</h1>
+        <div data-scroll-area class="flex-1 overflow-y-auto header-safe-pad px-4 pb-6 space-y-4 max-w-2xl mx-auto w-full">
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-2">${escapeHtml(t('tab_settings'))}</h1>
 
           <!-- BODS Official Data Connection Card -->
           <div class="theme-card p-4 rounded-2xl border space-y-2.5">
@@ -3300,24 +3420,28 @@
       const stopsHtml = (dir.stops || []).map((stop, idx) => {
         const isSelected = stop.id === state.selectedStopId;
         const saved = isStopSaved(route.id, state.directionIdx, stop.id);
+        const cleanInd = formatStopIndicator(stop.indicator);
 
         let expandedHtml = '';
         if (isSelected) {
           const res = getStopDepartures(route, state.directionIdx, stop);
           if (res.departures.length > 0) {
-            const rows = res.departures.map((dep, i) => `
-              <div class="flex items-center justify-between py-1.5 ${i > 0 ? 'border-t theme-border' : ''}">
-                <div class="flex items-center gap-1.5">
-                  ${dep.isLive
-                    ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
-                         <span class="live-dot w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                         ${escapeHtml(t('live_gps_badge'))}
-                       </span>`
-                    : `<span class="px-2 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 text-[10px] font-bold">${escapeHtml(t('sched_badge'))}</span>`}
-                  ${dep.vehicleRef ? `<span class="text-[10px] text-slate-400">#${escapeHtml(dep.vehicleRef)}</span>` : ''}
-                </div>
-                <div>${renderEtaDisplayHtml(dep)}</div>
-              </div>`).join('');
+            const rows = res.departures.map((dep, i) => {
+              const vehLabel = dep.vehicleRef ? formatVehicleLabel(dep.vehicleRef) : '';
+              return `
+                <div class="flex items-center justify-between py-1.5 ${i > 0 ? 'border-t theme-border' : ''}">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    ${dep.isLive
+                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0">
+                           <span class="live-dot w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                           ${escapeHtml(t('live_gps_badge'))}
+                         </span>`
+                      : `<span class="px-2 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 text-[10px] font-bold shrink-0">${escapeHtml(t('sched_badge'))}</span>`}
+                    ${vehLabel ? `<span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">${escapeHtml(vehLabel)}</span>` : ''}
+                  </div>
+                  <div class="shrink-0 pl-2">${renderEtaDisplayHtml(dep)}</div>
+                </div>`;
+            }).join('');
 
             expandedHtml = `
               <div class="mt-2.5 pt-2 border-t theme-border space-y-0.5">
@@ -3337,7 +3461,7 @@
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(stop.name)}</div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(stop.indicator || '')}</div>
+                ${cleanInd ? `<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(cleanInd)}</div>` : ''}
               </div>
               <button type="button" onclick="toggleSaveStop('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
                       class="w-8 h-8 rounded-full flex items-center justify-center text-lg shrink-0 active:scale-90 transition ${saved ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}"
@@ -3382,8 +3506,8 @@
             </div>
           </div>
 
-          <!-- Stops List -->
-          <div data-scroll-area class="flex-1 overflow-y-auto px-4 py-3 space-y-2">
+          <!-- Stops List (generous bottom padding so final stops can center cleanly above bottom nav) -->
+          <div data-scroll-area class="flex-1 overflow-y-auto px-4 pt-3 pb-28 space-y-2">
             ${stopsHtml}
           </div>
         </div>`;
@@ -3479,6 +3603,13 @@
       updateChromeUI();
       renderPanel({ preserveScroll: false });
       initSheetDragHandle();
+
+      // Silently grab GPS on startup if user has already granted permission previously
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then(res => {
+          if (res.state === 'granted') locateUser(true);
+        }).catch(() => {});
+      }
 
       // Load real GitHub Pages BODS data (Prefix Index + Routes Summary)
       bootstrapBodsData();
