@@ -2,10 +2,9 @@
 <html lang="zh-HK" class="h-full antialiased">
 <head>
   <meta charset="UTF-8" />
-  <!-- iOS Standalone & Safe Area Viewport Cover -->
+  <!-- iOS Standalone & Safe Area Viewport Cover (Standard Status Bar via theme-color, no forced translucent Liquid Glass) -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="UKBus" />
   <meta id="meta-theme-color" name="theme-color" content="#f3f5fc" />
   <title>UKBus — 英國全境巴士實時預報 | UK Bus Live</title>
@@ -202,17 +201,17 @@
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     }
 
-    /* Clean Safe-Area Top Header (Dedicated Status Bar / Dynamic Island Cushion) */
+    /* Clean Safe-Area Top Header (Matches Native iOS Status Bar via theme-color) */
     .safe-top-header {
       background-color: var(--surface-header);
       border-bottom: 1px solid var(--surface-border);
-      padding-top: calc(var(--sat) + 14px);
-      padding-bottom: 12px;
+      padding-top: calc(var(--sat) + 8px);
+      padding-bottom: 10px;
       transition: background-color 0.2s ease, border-color 0.2s ease;
     }
 
     .ios-top-scrim {
-      height: calc(var(--sat) + 64px);
+      height: calc(var(--sat) + 56px);
       background: linear-gradient(
         to bottom,
         rgba(var(--surface-scrim-rgb), 0.84) 0%,
@@ -222,11 +221,11 @@
     }
 
     .safe-top-offset {
-      top: calc(var(--sat) + 14px);
+      top: calc(var(--sat) + 8px);
     }
 
     .safe-bottom-nav {
-      padding-bottom: calc(max(var(--sab), 16px) + 14px);
+      padding-bottom: max(var(--sab), 10px);
     }
     @media (min-width: 1024px) {
       .safe-bottom-nav {
@@ -355,7 +354,7 @@
 
 <body class="h-full w-full overflow-hidden theme-page text-slate-900 dark:text-slate-100 select-none">
 
-  <div id="app-shell" class="relative flex flex-col lg:flex-row-reverse h-[100dvh] w-full overflow-hidden">
+  <div id="app-shell" class="fixed inset-0 flex flex-col lg:flex-row-reverse w-full overflow-hidden">
 
     <!-- ==================== MAP VIEWPORT (ONLY SHOWN IN ROUTE VIEW) ==================== -->
     <section id="map-section" class="hidden relative w-full h-[38%] lg:h-full lg:flex-1 shrink-0 transition-[height] duration-150 ease-out">
