@@ -408,7 +408,39 @@
       <!-- Clean Safe-Area Top Bar (Dedicated Top Cushion for Dynamic Island & Status Bar) -->
       <header id="main-top-bar" class="safe-top-header shrink-0 px-4 flex items-center justify-between gap-2 z-20">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="accent-bg flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold shadow-sm transition-colors">UK</span>
+          <!-- UKBus App Icon (British Crimson + Pin-Bus + Live Signal Waves SVG) -->
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15" aria-hidden="true">
+            <svg viewBox="0 0 512 512" class="w-full h-full block">
+              <defs>
+                <linearGradient id="ukbus-hdr-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#E11D2E"/>
+                  <stop offset="55%" stop-color="#C81422"/>
+                  <stop offset="100%" stop-color="#88101A"/>
+                </linearGradient>
+                <radialGradient id="ukbus-hdr-glow" cx="50%" cy="22%" r="65%">
+                  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+                  <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <rect width="512" height="512" fill="url(#ukbus-hdr-bg)"/>
+              <rect width="512" height="512" fill="url(#ukbus-hdr-glow)"/>
+              <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.62"/>
+              <path d="M212 114 A62 62 0 0 1 300 114" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.96"/>
+              <path d="M256 136 C187.5 136 132 191.5 132 260 C132 324 198 392 245 446 C251 453 261 453 267 446 C314 392 380 324 380 260 C380 191.5 324.5 136 256 136 Z" fill="#FFFFFF"/>
+              <g fill="#B91C1C">
+                <rect x="174" y="224" width="10" height="24" rx="5"/>
+                <rect x="328" y="224" width="10" height="24" rx="5"/>
+                <rect x="202" y="308" width="22" height="22" rx="7"/>
+                <rect x="288" y="308" width="22" height="22" rx="7"/>
+                <rect x="188" y="182" width="136" height="134" rx="26"/>
+              </g>
+              <rect x="226" y="195" width="60" height="10" rx="5" fill="#FFFFFF" opacity="0.9"/>
+              <rect x="202" y="214" width="108" height="52" rx="12" fill="#FFFFFF"/>
+              <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
+              <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
+              <rect x="239" y="287" width="34" height="6" rx="3" fill="#FFFFFF" opacity="0.72"/>
+            </svg>
+          </span>
           <div class="flex items-center gap-1.5 min-w-0">
             <span id="main-header-title" class="text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">UKBus</span>
             <span id="header-bods-badge" class="hidden px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold tracking-wide shrink-0">BODS</span>
@@ -540,26 +572,115 @@
     })();
 
     /**
-     * 2. DYNAMIC WEB APP MANIFEST INJECTION
+     * 2. APP ICON SVG (BRITISH CRIMSON PIN-BUS + LIVE SIGNAL WAVES) & DYNAMIC PWA MANIFEST
      */
-    (function registerDynamicManifest() {
+    const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+      <defs>
+        <linearGradient id="ukbus-icon-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#E11D2E"/>
+          <stop offset="55%" stop-color="#C81422"/>
+          <stop offset="100%" stop-color="#88101A"/>
+        </linearGradient>
+        <radialGradient id="ukbus-icon-glow" cx="50%" cy="22%" r="65%">
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="512" height="512" fill="url(#ukbus-icon-bg)"/>
+      <rect width="512" height="512" fill="url(#ukbus-icon-glow)"/>
+      <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.62"/>
+      <path d="M212 114 A62 62 0 0 1 300 114" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.96"/>
+      <path d="M256 136 C187.5 136 132 191.5 132 260 C132 324 198 392 245 446 C251 453 261 453 267 446 C314 392 380 324 380 260 C380 191.5 324.5 136 256 136 Z" fill="#FFFFFF"/>
+      <g fill="#B91C1C">
+        <rect x="174" y="224" width="10" height="24" rx="5"/>
+        <rect x="328" y="224" width="10" height="24" rx="5"/>
+        <rect x="202" y="308" width="22" height="22" rx="7"/>
+        <rect x="288" y="308" width="22" height="22" rx="7"/>
+        <rect x="188" y="182" width="136" height="134" rx="26"/>
+      </g>
+      <rect x="226" y="195" width="60" height="10" rx="5" fill="#FFFFFF" opacity="0.9"/>
+      <rect x="202" y="214" width="108" height="52" rx="12" fill="#FFFFFF"/>
+      <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
+      <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
+      <rect x="239" y="287" width="34" height="6" rx="3" fill="#FFFFFF" opacity="0.72"/>
+    </svg>`;
+
+    function renderSvgToPngUrl(svgMarkup, size) {
+      return new Promise((resolve) => {
+        try {
+          const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+          const blobUrl = URL.createObjectURL(svgBlob);
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const canvas = document.createElement('canvas');
+              canvas.width = size;
+              canvas.height = size;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, size, size);
+              URL.revokeObjectURL(blobUrl);
+              resolve(canvas.toDataURL('image/png'));
+            } catch {
+              URL.revokeObjectURL(blobUrl);
+              resolve(null);
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(blobUrl);
+            resolve(null);
+          };
+          img.src = blobUrl;
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    (function registerAppIconsAndManifest() {
       try {
-        const manifest = {
-          name: 'UKBus — UK Bus Live & HK-Style ETA',
-          short_name: 'UKBus',
-          start_url: '.',
-          display: 'standalone',
-          background_color: '#0b1020',
-          theme_color: '#4f46e5',
-          description: 'All-UK bus routes with HK-style split map and live BODS GPS countdown ETA.'
-        };
-        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-        const link = document.createElement('link');
-        link.rel = 'manifest';
-        link.href = URL.createObjectURL(blob);
-        document.head.appendChild(link);
+        // 1. Crisp vector SVG Favicon for desktop & mobile browser tabs
+        const favBlob = new Blob([APP_ICON_SVG], { type: 'image/svg+xml;charset=utf-8' });
+        const favLink = document.createElement('link');
+        favLink.rel = 'icon';
+        favLink.type = 'image/svg+xml';
+        favLink.href = URL.createObjectURL(favBlob);
+        document.head.appendChild(favLink);
+
+        // 2. Render crisp PNGs from SVG for iOS apple-touch-icon & PWA Manifest
+        Promise.all([
+          renderSvgToPngUrl(APP_ICON_SVG, 180),
+          renderSvgToPngUrl(APP_ICON_SVG, 512)
+        ]).then(([png180, png512]) => {
+          if (png180) {
+            const touchLink = document.createElement('link');
+            touchLink.rel = 'apple-touch-icon';
+            touchLink.sizes = '180x180';
+            touchLink.href = png180;
+            document.head.appendChild(touchLink);
+          }
+
+          const icons = [];
+          if (png180) icons.push({ src: png180, sizes: '180x180', type: 'image/png' });
+          if (png512) icons.push({ src: png512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' });
+
+          const manifest = {
+            name: 'UKBus — UK Bus Live & HK-Style ETA',
+            short_name: 'UKBus',
+            start_url: '.',
+            display: 'standalone',
+            background_color: '#0b1020',
+            theme_color: '#c81422',
+            description: 'All-UK bus routes with HK-style split map and live BODS GPS countdown ETA.',
+            icons
+          };
+          const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+          const link = document.createElement('link');
+          link.rel = 'manifest';
+          link.href = URL.createObjectURL(blob);
+          document.head.appendChild(link);
+        });
       } catch (e) {
-        console.warn('Manifest injection skipped:', e);
+        console.warn('Icon/Manifest injection skipped:', e);
       }
     })();
 
