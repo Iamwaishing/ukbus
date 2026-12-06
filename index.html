@@ -667,6 +667,7 @@
         nearby_live_title: '附近實時巴士',
         nearby_live_gps_sub: '只顯示你附近 5km 內實時 GPS 巴士（每條線只顯示最近一班）',
         nearby_live_default_sub: '預設顯示 Bolton 附近實時 GPS 巴士（每線最近一班）',
+        nearby_locating_gps: '正在取得你的 GPS 定位...',
         nearby_live_empty_title: '附近暫無實時行駛中嘅巴士',
         nearby_live_empty_desc: '可能已過尾班車時間，或附近路段暫未有巴士傳送實時 GPS 訊號。',
         nearby_loading_gps: '搜尋附近實時 GPS 巴士中...',
@@ -787,6 +788,7 @@
         nearby_live_title: 'Nearby Live Buses',
         nearby_live_gps_sub: 'Active live GPS buses within 5km (closest bus per route only)',
         nearby_live_default_sub: 'Live GPS buses near Bolton (closest bus per route only)',
+        nearby_locating_gps: 'Acquiring your GPS location...',
         nearby_live_empty_title: 'No Live GPS Buses Nearby',
         nearby_live_empty_desc: 'Last buses may have departed or no vehicles are sending live GPS signals nearby.',
         nearby_loading_gps: 'Scanning nearby live GPS buses...',
@@ -1422,6 +1424,8 @@
       directionIdx: 0,
       selectedStopId: null,
       userLocation: null,
+      initialGpsPending: false,
+      userManuallySelectedStop: false,
 
       bodsConnected: false,
       bodsRoutesSummary: buildSummaryFromFallback(FALLBACK_UK_ROUTES),
@@ -1499,7 +1503,6 @@
 
       const isZh = state.prefs.lang === 'zh-HK';
 
-      // Guard if already formatted with Chinese/English category prefix
       if (/^(月台|站位|方向：|位置：|備註：|總站|落客站|上客站)/.test(s)) {
         return s;
       }
@@ -1508,36 +1511,34 @@
       if (!/\s/.test(s)) {
         const knownSingle = /^(northbound|southbound|eastbound|westbound|inbound|outbound|terminus|arrival|departure|clockwise|anticlockwise|outside|opposite|adjacent|entrance|interchange|[nswe]{1,2}-?bound)$/i;
         if (!knownSingle.test(s)) {
-          // 5+ pure letters (e.g. MANPAGAM, MANJWGAP) -> NaPTAN SMS code
           if (/^[A-Za-z]{5,}$/.test(s)) return '';
-          // 5+ pure digits or 6+ mixed alphanumeric -> ATCO / internal stop code
           if (/^\d{5,}$/.test(s) || (/^[A-Za-z0-9]{6,}$/.test(s) && /\d/.test(s) && /[A-Za-z]/.test(s))) {
             return '';
           }
         }
       }
 
-      // 2. Explicit Stand / Platform / Bay (e.g. "Stand C", "Bay 2", "Platform 1")
+      // 2. Explicit Stand / Platform / Bay
       const standMatch = s.match(/^(?:stand|platform|plat|bay|stance)\s+([A-Za-z0-9]+)$/i);
       if (standMatch) {
         const code = standMatch[1].toUpperCase();
         return isZh ? `${t('ind_platform')} ${code}` : `Stand ${code}`;
       }
 
-      // 3. Explicit Stop position (e.g. "Stop E", "Stop GG", "Stop 12")
+      // 3. Explicit Stop position
       const stopPosMatch = s.match(/^stop\s+([A-Za-z0-9]+)$/i);
       if (stopPosMatch) {
         const code = stopPosMatch[1].toUpperCase();
         return isZh ? `${t('ind_stop_pos')} ${code}` : `Stop ${code}`;
       }
 
-      // 4. Bare short stand/platform code (e.g. "C", "GG", "29", "A1", "14A")
+      // 4. Bare short stand/platform code
       if (/^([A-Za-z]{1,2}|\d{1,3}[A-Za-z]?|[A-Za-z]\d{1,2})$/.test(s)) {
         const code = s.toUpperCase();
         return `${t('ind_platform')} ${code}`;
       }
 
-      // 5. Compass & travel directions (e.g. "Northbound", "N-bound", "Inbound")
+      // 5. Compass & travel directions
       const dirMap = {
         northbound: { zh: '往北', en: 'Northbound' },
         'n-bound': { zh: '往北', en: 'Northbound' },
@@ -1571,7 +1572,7 @@
       if (/^departure$/i.test(s)) return t('ind_departure');
       if (/^entrance$/i.test(s)) return `${t('ind_location')}${t('ind_entrance')}`;
 
-      // 7. Relative location indicators (e.g. "opp Logan St", "nr Mackenzie St", "o/s Town Hall")
+      // 7. Relative location indicators
       const oppMatch = s.match(/^(?:opp\.?|opposite)\s+(.+)$/i);
       if (oppMatch) {
         const place = oppMatch[1].trim();
@@ -1920,9 +1921,9 @@
       }
     }
 
-    function startNearbyLivePolling() {
+    function startNearbyLivePolling(forceImmediate = false) {
       stopNearbyLivePolling();
-      refreshNearbyLiveBuses(false);
+      refreshNearbyLiveBuses(forceImmediate);
       state.nearbyPollTimer = setInterval(() => {
         if (!state.activeRouteId && state.activeTab === 'nearby' && !document.hidden) {
           refreshNearbyLiveBuses(true);
@@ -2325,10 +2326,11 @@
 
     function ensureMapInitialized() {
       if (map || typeof L === 'undefined') return;
+      const startPt = state.userLocation || BODS_CONFIG.defaultLocation;
       map = L.map('map', {
         zoomControl: false,
         attributionControl: true
-      }).setView([BODS_CONFIG.defaultLocation.lat, BODS_CONFIG.defaultLocation.lng], 13);
+      }).setView([startPt.lat, startPt.lng], 13);
 
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
@@ -2593,7 +2595,6 @@
     }
 
     function initGlobalSwipeCancelGuards() {
-      // Cancel open delete action when tapping blank areas or outside the open row
       const onOutsidePress = (e) => {
         if (!swipeState.openKey) return;
         const target = e.target;
@@ -2609,7 +2610,6 @@
     }
 
     function bindSavedSwipeInteractions() {
-      // Cancel open delete action whenever user scrolls the saved list vertically
       const scrollArea = document.querySelector('#panel-content [data-scroll-area]');
       if (scrollArea) {
         scrollArea.addEventListener('scroll', () => {
@@ -2654,7 +2654,6 @@
           }
 
           if (swipeState.axis === 'y') {
-            // Vertical scroll gesture immediately cancels any open delete state
             if (swipeState.openKey) closeAllSwipes();
             swipeState.dragging = false;
             swipeState.activeEl = null;
@@ -2692,7 +2691,7 @@
     }
 
     /**
-     * 12. NAVIGATION & USER ACTIONS
+     * 12. NAVIGATION, STARTUP GPS & USER ACTIONS
      */
     let toastTimer = null;
     function showToast(msg) {
@@ -2792,7 +2791,9 @@
       renderPanel({ preserveScroll: false });
 
       if (tab === 'nearby') {
-        startNearbyLivePolling();
+        if (!state.initialGpsPending) {
+          startNearbyLivePolling(false);
+        }
       } else {
         stopNearbyLivePolling();
       }
@@ -2801,12 +2802,90 @@
       }
     }
 
-    async function openRoute(routeId, dirIdx = 0, targetStopId = null) {
+    /**
+     * Snap active route to the true nearest stop when fresh GPS arrives
+     * (only if user hasn't manually tapped a specific stop or opened a bookmarked stop).
+     */
+    function snapActiveRouteToNearestStop(flyMap = false) {
+      if (!state.activeRouteId || state.loadingRouteId || state.userManuallySelectedStop) return;
+      const route = getRouteById(state.activeRouteId);
+      if (!route || !route.directions) return;
+      const dir = route.directions[state.directionIdx] || route.directions[0];
+      if (!dir || !dir.stops || dir.stops.length === 0) return;
+
+      const nearest = findNearestStop(dir.stops);
+      if (!nearest) return;
+
+      const changed = nearest.id !== state.selectedStopId;
+      state.selectedStopId = nearest.id;
+
+      if (changed) {
+        renderPanel({ preserveScroll: false });
+        centerSelectedStopInList(nearest.id, true);
+      }
+      if (map) {
+        renderRouteOnMap(route, state.directionIdx, false);
+        if (flyMap) {
+          map.flyTo([state.userLocation.lat, state.userLocation.lng], Math.max(map.getZoom(), 15), { duration: 0.55 });
+        }
+      }
+    }
+
+    /**
+     * Request GPS immediately on app launch (works reliably on iOS standalone PWA without permissions.query):
+     * - Allows cached fix up to 60s old for near-instant startup
+     * - Falls back cleanly to default Bolton location if denied, unavailable, or >5s timeout
+     */
+    function requestInitialGpsLocation() {
+      if (!navigator.geolocation) {
+        state.initialGpsPending = false;
+        if (!state.activeRouteId && state.activeTab === 'nearby') {
+          startNearbyLivePolling(true);
+        }
+        return;
+      }
+
+      let settled = false;
+      const finish = (coords) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        state.initialGpsPending = false;
+
+        if (coords) {
+          state.userLocation = { lat: coords.latitude, lng: coords.longitude };
+          if (state.activeRouteId) {
+            if (map) renderUserLocationMarker();
+            snapActiveRouteToNearestStop(false);
+          }
+        }
+
+        if (!state.activeRouteId && state.activeTab === 'nearby') {
+          startNearbyLivePolling(true);
+        }
+      };
+
+      // Hard safety guard in case an iOS WebView stalls without firing error callback
+      const safetyTimer = setTimeout(() => finish(null), 5500);
+
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => finish(pos.coords),
+          () => finish(null),
+          { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }
+        );
+      } catch {
+        finish(null);
+      }
+    }
+
+    async function openRoute(routeId, dirIdx = 0, targetStopId = null, isManualTarget = !!targetStopId) {
       stopNearbyLivePolling();
       closeAllSwipes();
       state.activeRouteId = routeId;
       state.directionIdx = dirIdx;
       state.selectedStopId = targetStopId;
+      state.userManuallySelectedStop = !!isManualTarget;
       state.routeLoadError = false;
 
       const cached = getRouteById(routeId);
@@ -2897,7 +2976,7 @@
 
       const dir = route.directions[bestDir] || route.directions[0];
       const closestStop = findNearestStop(dir ? dir.stops : [], state.userLocation || { lat: v.lat, lng: v.lng });
-      await openRoute(v.matchedRouteId, bestDir, closestStop ? closestStop.id : null);
+      await openRoute(v.matchedRouteId, bestDir, closestStop ? closestStop.id : null, false);
     }
 
     function exitRouteView() {
@@ -2905,10 +2984,11 @@
       state.activeRouteId = null;
       state.loadingRouteId = null;
       state.routeLoadError = false;
+      state.userManuallySelectedStop = false;
       updateChromeUI();
       renderPanel({ preserveScroll: false });
-      if (state.activeTab === 'nearby') {
-        startNearbyLivePolling();
+      if (state.activeTab === 'nearby' && !state.initialGpsPending) {
+        startNearbyLivePolling(false);
       }
     }
 
@@ -2930,6 +3010,7 @@
       const stop = dir.stops.find(s => s.id === stopId);
       if (!stop) return;
 
+      state.userManuallySelectedStop = true;
       state.selectedStopId = stopId;
       renderPanel({ preserveScroll: true });
       flyToStop(stop);
@@ -2941,6 +3022,7 @@
       if (!route || !route.directions || route.directions.length < 2) return;
 
       state.directionIdx = (state.directionIdx + 1) % route.directions.length;
+      state.userManuallySelectedStop = false;
       const dir = route.directions[state.directionIdx];
       const nearest = findNearestStop(dir ? dir.stops : []);
       state.selectedStopId = nearest ? nearest.id : null;
@@ -2961,21 +3043,24 @@
       if (!silent) showToast(t('toast_locating'));
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          state.initialGpsPending = false;
           state.userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           if (!silent) showToast(t('toast_located'));
-          if (state.activeRouteId && map) {
-            renderUserLocationMarker();
-            if (!silent) {
-              map.flyTo([state.userLocation.lat, state.userLocation.lng], 15, { duration: 0.6 });
-            }
+          if (state.activeRouteId) {
+            if (!silent) state.userManuallySelectedStop = false;
+            snapActiveRouteToNearestStop(!silent);
           } else if (state.activeTab === 'nearby') {
-            refreshNearbyLiveBuses(true);
+            startNearbyLivePolling(true);
           }
         },
         () => {
+          state.initialGpsPending = false;
           if (!silent) showToast(t('toast_loc_denied'));
+          if (!state.activeRouteId && state.activeTab === 'nearby' && state.nearbyLiveVehicles.length === 0) {
+            startNearbyLivePolling(true);
+          }
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
       );
     }
 
@@ -3118,10 +3203,18 @@
     function renderNearbyTabHtml() {
       const vehicles = state.nearbyLiveVehicles;
       const isGps = !!state.userLocation;
-      const subText = isGps ? t('nearby_live_gps_sub') : t('nearby_live_default_sub');
+      const subText = state.initialGpsPending
+        ? t('nearby_locating_gps')
+        : (isGps ? t('nearby_live_gps_sub') : t('nearby_live_default_sub'));
 
       let bodyHtml = '';
-      if (state.nearbyLiveLoading && vehicles.length === 0) {
+      if (state.initialGpsPending) {
+        bodyHtml = `
+          <div class="flex flex-col items-center justify-center py-16 text-center px-6">
+            <div class="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin accent-border-strong mb-3"></div>
+            <div class="text-sm font-semibold text-slate-600 dark:text-slate-300">${escapeHtml(t('nearby_locating_gps'))}</div>
+          </div>`;
+      } else if (state.nearbyLiveLoading && vehicles.length === 0) {
         bodyHtml = `
           <div class="flex flex-col items-center justify-center py-16 text-center px-6">
             <div class="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin accent-border-strong mb-3"></div>
@@ -3405,15 +3498,15 @@
 
         return `
           <div data-shell-key="${escapeHtml(item.key)}" class="swipe-row-shell shadow-sm ${isOpen ? 'is-swipe-visible' : ''}">
-            <!-- Seamless Attached Red Delete Button (extends 20px left under card so over-swipe has zero gap) -->
+            <!-- Seamless Attached Red Delete Button -->
             <button type="button" onclick="deleteSavedStop('${escapeHtml(item.key)}', event)"
                     class="swipe-delete-btn absolute inset-y-0 right-0 w-[104px] pl-[20px] bg-red-600 text-white font-bold text-xs flex items-center justify-center active:bg-red-700">
               <span>${escapeHtml(t('delete_btn'))}</span>
             </button>
 
-            <!-- Flush Foreground Card (clipped cleanly by outer rounded shell — zero corner gaps) -->
+            <!-- Flush Foreground Card -->
             <div data-swipe-key="${escapeHtml(item.key)}"
-                 onclick="if(swipeState.suppressNextClick) return; if(swipeState.openKey){ closeAllSwipes(); return; } openRoute('${escapeHtml(item.routeId)}', ${item.dirIdx}, '${escapeHtml(item.stopId)}')"
+                 onclick="if(swipeState.suppressNextClick) return; if(swipeState.openKey){ closeAllSwipes(); return; } openRoute('${escapeHtml(item.routeId)}', ${item.dirIdx}, '${escapeHtml(item.stopId)}', true)"
                  class="swipe-card-fg relative z-10 p-3.5 flex items-center gap-3 cursor-pointer">
               <div class="shrink-0 min-w-[52px] h-10 px-2 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm"
                    style="background:${escapeHtml(item.color || '#4F46E5')};color:${escapeHtml(item.textColor || '#FFFFFF')};">
@@ -3774,24 +3867,18 @@
      * 16. BOOTSTRAP APPLICATION
      */
     (function boot() {
+      // Mark startup GPS as pending before first render so Nearby shows locating state first
+      state.initialGpsPending = !!navigator.geolocation;
+
       applyTheme();
       updateChromeUI();
       renderPanel({ preserveScroll: false });
       initSheetDragHandle();
       initGlobalSwipeCancelGuards();
 
-      // Silently grab GPS on startup if user has already granted permission previously
-      if (navigator.permissions && navigator.permissions.query) {
-        navigator.permissions.query({ name: 'geolocation' }).then(res => {
-          if (res.state === 'granted') locateUser(true);
-        }).catch(() => {});
-      }
-
-      // Load real GitHub Pages BODS data (Prefix Index + Routes Summary)
+      // Load BODS routes & Numpad prefix index in parallel with immediate startup GPS
       bootstrapBodsData();
-      if (state.activeTab === 'nearby') {
-        startNearbyLivePolling();
-      }
+      requestInitialGpsLocation();
 
       // Listen for OS light/dark theme switches when set to 'auto'
       if (window.matchMedia) {
