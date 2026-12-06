@@ -1,9 +1,16 @@
 name: Build & Deploy UKBus BODS Data
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'index.html'
+      - 'scripts/build_bods.py'
+      - '.github/workflows/update-bods.yml'
   workflow_dispatch:
   schedule:
-    - cron: '30 3 * * 1' #test
+    - cron: '30 3 * * 1'
 
 permissions:
   contents: read
