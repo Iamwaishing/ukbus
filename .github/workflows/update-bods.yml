@@ -9,6 +9,15 @@ on:
       - 'scripts/build_bods.py'
       - '.github/workflows/update-bods.yml'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Build mode: frontend_only (~1 min, reuse cache) or full_rebuild (BODS+TNDS)'
+        required: true
+        default: 'frontend_only'
+        type: choice
+        options:
+          - frontend_only
+          - full_rebuild
   schedule:
     - cron: '30 3 * * *'
 
@@ -29,13 +38,78 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 10
+
+      - name: Determine build mode
+        id: mode
+        run: |
+          EVENT="${{ github.event_name }}"
+          INPUT_MODE="${{ inputs.mode }}"
+
+          if [ "$EVENT" = "schedule" ]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+            echo "Trigger: daily schedule -> FULL REBUILD"
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$INPUT_MODE" = "full_rebuild" ]; then
+              echo "rebuild=true" >> "$GITHUB_OUTPUT"
+              echo "Trigger: manual full_rebuild -> FULL REBUILD"
+            else
+              echo "rebuild=false" >> "$GITHUB_OUTPUT"
+              echo "Trigger: manual frontend_only -> try cached data first"
+            fi
+          elif [ "$EVENT" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              CHANGED=$(git diff --name-only "$BEFORE" "${{ github.sha }}" 2>/dev/null || true)
+            else
+              CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+            fi
+            echo "Changed files:"
+            echo "$CHANGED"
+            if echo "$CHANGED" | grep -q '^scripts/build_bods\.py$'; then
+              echo "rebuild=true" >> "$GITHUB_OUTPUT"
+              echo "Detected scripts/build_bods.py change -> FULL REBUILD"
+            else
+              echo "rebuild=false" >> "$GITHUB_OUTPUT"
+              echo "Frontend/config-only push -> try cached data first"
+            fi
+          else
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore cached BODS + TNDS data
+        id: restore-data
+        if: steps.mode.outputs.rebuild != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: _site/data
+          key: ukbus-bods-data-v1-${{ github.run_id }}
+          restore-keys: |
+            ukbus-bods-data-v1-
+
+      - name: Verify cached data integrity
+        id: plan
+        run: |
+          if [ "${{ steps.mode.outputs.rebuild }}" = "true" ]; then
+            echo "run_build=true" >> "$GITHUB_OUTPUT"
+            echo "Plan: FULL REBUILD (BODS + TNDS)"
+          elif [ -s "_site/data/routes_summary.json" ] && [ -s "_site/data/prefix_index.json" ] && [ -d "_site/data/routes" ]; then
+            echo "run_build=false" >> "$GITHUB_OUTPUT"
+            echo "Plan: FAST FRONTEND DEPLOY (reusing cached data, 0 FTP connections)"
+          else
+            echo "run_build=true" >> "$GITHUB_OUTPUT"
+            echo "Plan: FULL REBUILD (no valid cache found yet; seeding cache)"
+          fi
 
       - name: Set up Python
+        if: steps.plan.outputs.run_build == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Build UKBus BODS + TNDS Data
+        if: steps.plan.outputs.run_build == 'true'
         env:
           BODS_FEED: "all"
           TNDS_HOST: "ftp.tnds.basemap.co.uk"
@@ -43,9 +117,22 @@ jobs:
           TNDS_PASS: ${{ secrets.TNDS_PASS }}
           TNDS_MAX_WORKERS: "6"
         run: |
+          rm -rf _site/data
+          mkdir -p _site
+          python3 -u scripts/build_bods.py
+
+      - name: Save BODS + TNDS data to cache
+        if: steps.plan.outputs.run_build == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: _site/data
+          key: ukbus-bods-data-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Copy latest index.html into _site
+        run: |
           mkdir -p _site
           cp index.html _site/index.html
-          python3 -u scripts/build_bods.py
+          ls -lh _site/index.html _site/data/routes_summary.json _site/data/prefix_index.json
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
