@@ -8,6 +8,8 @@ import json
 import math
 import os
 import re
+import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -16,59 +18,46 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN Builder v4.0 (Great Britain Complete Edition)
-# ------------------------------------------------------------------------------
-# Features:
-#   1. Full 7-day independent schedules (Mon..Sun bitmask) following UK calendar,
-#      calendar_dates exceptions, UK Bank Holidays, and TNDS ServicedOrganisation
-#      school term/holiday calendars (e.g. Vision Bus 925 school service).
-#   2. Exact per-stop departure times for EVERY trip (including mid-route
-#      pull-outs and short workings with accurate short destination labels).
-#   3. Special detour / branch route variants preserved per direction alongside
-#      the main corridor, with automatic distinctive-stop labeling.
-#   4. Smart BODS + TNDS Merge: BODS GTFS takes priority; any service missing
-#      from BODS (school buses, council tenders, Scotland, Wales) is cleanly
-#      backfilled from TNDS FTP (TransXChange XML) enriched with official DfT
-#      NaPTAN stop coordinates & indicators.
+# UKBus BODS + TNDS + NaPTAN Builder v4.1 (Fast Zero-Loss GB Complete Edition)
+# - Primary source: DfT BODS GTFS (all UK or regional feed)
+# - Backfill source: Traveline National Dataset (TNDS) via FTP + DfT NaPTAN CSV
+# - Zero-loss byte pre-screening skips already-covered BODS XMLs in ~0.1ms
+# - 7-day independent UK schedule (Europe/London), per-stop exact times,
+#   mid-route starts, short workings, special detour variants, bank holidays,
+#   and school ServicedOrganisations calendars.
 # ==============================================================================
-FEED_SCOPE = os.environ.get("BODS_FEED", "all")
-GTFS_URL = f"https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{FEED_SCOPE}/"
-NAPTAN_CSV_URL = "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=CSV"
 
-TNDS_HOST = os.environ.get("TNDS_HOST", "ftp.tnds.basemap.co.uk").strip() or "ftp.tnds.basemap.co.uk"
+FEED_SCOPE = os.environ.get("BODS_FEED", "all").strip() or "all"
+GTFS_URL = f"https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{FEED_SCOPE}/"
+NAPTAN_CSV_URL = "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv"
+BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
+
+TNDS_HOST = os.environ.get("TNDS_HOST", "ftp.tnds.basemap.co.uk").strip()
 TNDS_USER = os.environ.get("TNDS_USER", "").strip()
 TNDS_PASS = os.environ.get("TNDS_PASS", "").strip()
-# Regional Great Britain bus zips (skip NCSD national coaches by default)
-TNDS_REGIONS = [
-    r.strip().upper()
-    for r in os.environ.get("TNDS_REGIONS", "EA,EM,L,NE,NW,S,SE,SW,W,WM,Y").split(",")
-    if r.strip()
-]
+
+# All 11 GB TNDS regional archives (England regions + Scotland + Wales)
+TNDS_REGION_CODES = ["NW", "Y", "NE", "WM", "EM", "EA", "SE", "SW", "L", "W", "S"]
 
 OUT_DIR = Path("_site/data")
 ROUTES_DIR = OUT_DIR / "routes"
 
-# 7-day bitmask (matches Python weekday(): Mon=0 .. Sun=6)
-# Mon=1, Tue=2, Wed=4, Thu=8, Fri=16, Sat=32, Sun=64
-DOW_COLS = (
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-)
-MASK_WEEKDAYS = 0b0011111  # Mon-Fri
-MASK_SAT = 0b0100000       # Sat
-MASK_SUN = 0b1000000       # Sun
-
-# 16-bit sentinel for missing departure time inside array('H') (0..65534 valid)
-DEP_NONE = 0xFFFF
-MAX_VARIANTS_PER_DIR = 4
+DEP_NONE = 65535
+UK_TZ = ZoneInfo("Europe/London")
 
 # Compiled regex for ISO-8601 TransXChange durations (e.g. PT3M, PT1H5M30S)
 ISO_DUR_RE = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?")
+
+# Compiled byte regexes for ultra-fast, zero-loss TNDS pre-screening before XML DOM parsing
+TXC_VJ_OPEN_RE = re.compile(rb"<(?:[A-Za-z0-9_]+:)?VehicleJourneys(?:\s|>)")
+TXC_LINE_RE = re.compile(
+    rb"<(?:[A-Za-z0-9_]+:)?LineName[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?LineName>"
+)
+TXC_STOPPOINTS_OPEN_RE = re.compile(rb"<(?:[A-Za-z0-9_]+:)?StopPoints(?:\s|>)")
+TXC_STOPPOINTS_CLOSE_RE = re.compile(rb"</(?:[A-Za-z0-9_]+:)?StopPoints>")
+TXC_STOP_REF_RE = re.compile(
+    rb"<(?:[A-Za-z0-9_]+:)?(?:StopPointRef|AtcoCode)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:StopPointRef|AtcoCode)>"
+)
 
 
 def classify_region(lat, lng):
@@ -92,10 +81,10 @@ def operator_color(op_name):
     if any(k in n for k in ["bee network", "go north west", "diamond bus north west", "tfgm"]):
         return "#FFCC00", "#111827"
     if "vision bus" in n:
-        return "#16A34A", "#FFFFFF"
+        return "#0EA5E9", "#FFFFFF"
     if "stagecoach" in n:
         return "#0284C7", "#FFFFFF"
-    if "transdev" in n or "blackburn" in n or "rosso" in n:
+    if "transdev" in n or "blackburn" in n or "rosso" in n or "burnley" in n:
         return "#DC2626", "#FFFFFF"
     if "arriva" in n:
         return "#0D9488", "#FFFFFF"
@@ -105,17 +94,20 @@ def operator_color(op_name):
         return "#E11D48", "#FFFFFF"
     if "lothian" in n:
         return "#8C1D40", "#FFFFFF"
-    if "london" in n or "tfl" in n:
+    if "london" in n or "tfl" in n or "abellio" in n or "metroline" in n:
         return "#DC241F", "#FFFFFF"
+    if "go-ahead" in n or "go ahead" in n or "brighton" in n or "oxford" in n:
+        return "#2563EB", "#FFFFFF"
     return "#4F46E5", "#FFFFFF"
 
 
 def safe_filename(text):
-    return re.sub(r"[^A-Za-z0-9_-]", "_", text)[:80]
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", str(text or "")).strip("_")
+    return (cleaned or "route")[:72]
 
 
-def normalize_line_key(num):
-    return re.sub(r"\s+", "", (num or "").strip().upper())
+def normalize_line_key(line_num):
+    return re.sub(r"\s+", "", str(line_num or "").strip().upper())
 
 
 def parse_time_to_mins(t_str):
@@ -125,337 +117,316 @@ def parse_time_to_mins(t_str):
     if len(parts) < 2:
         return None
     try:
-        mins = int(parts[0]) * 60 + int(parts[1])
-        if 0 <= mins < DEP_NONE:
-            return mins
-        return None
-    except Exception:
-        return None
-
-
-def parse_time_to_secs(t_str):
-    if not t_str:
-        return None
-    parts = t_str.strip().split(":")
-    if len(parts) < 2:
-        return None
-    try:
         h = int(parts[0])
         m = int(parts[1])
-        s = int(float(parts[2])) if len(parts) >= 3 else 0
-        return h * 3600 + m * 60 + s
+        s = int(parts[2]) if len(parts) > 2 else 0
+        total = h * 60 + m + (1 if s >= 30 else 0)
+        if 0 <= total < DEP_NONE:
+            return total
+        return None
     except Exception:
         return None
 
 
-def parse_iso_duration_secs(d_str):
-    if not d_str:
+def parse_iso_duration_secs(dur_str):
+    if not dur_str:
         return 0
-    s = d_str.strip()
+    s = dur_str.strip().upper()
     if s.startswith("-"):
         return 0
     m = ISO_DUR_RE.search(s)
     if not m:
         return 0
-    hours = int(m.group(1) or 0)
+    hrs = int(m.group(1) or 0)
     mins = int(m.group(2) or 0)
-    secs = float(m.group(3) or 0)
-    return int(round(hours * 3600 + mins * 60 + secs))
+    secs = float(m.group(3) or 0.0)
+    return max(0, int(round(hrs * 3600 + mins * 60 + secs)))
 
 
-def haversine_km(lat1, lng1, lat2, lng2):
-    r = 6371.0
-    p1 = math.radians(lat1)
-    p2 = math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lng2 - lng1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return r * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+def parse_iso_date(d_str):
+    if not d_str:
+        return None
+    s = d_str.strip()[:10]
+    try:
+        return datetime.date.fromisoformat(s)
+    except Exception:
+        return None
 
 
 def get_next_7_uk_dates():
-    try:
-        tz = ZoneInfo("Europe/London")
-        today = datetime.datetime.now(tz).date()
-    except Exception:
-        today = datetime.datetime.now(datetime.timezone.utc).date()
-
+    now_uk = datetime.datetime.now(UK_TZ)
+    today = now_uk.date()
     today_str = today.strftime("%Y%m%d")
     date_to_bit = {}
     date_list = []
     date_objs = []
     iso_dates_by_dow = {}
-
     for offset in range(7):
         d = today + datetime.timedelta(days=offset)
         d_str = d.strftime("%Y%m%d")
-        py_wd = d.weekday()  # Mon=0 .. Sun=6
+        py_wd = d.weekday()  # 0=Mon .. 6=Sun
         bit = 1 << py_wd
         date_to_bit[d_str] = bit
         date_list.append((d_str, py_wd, bit))
         date_objs.append((d, py_wd, bit))
         iso_dates_by_dow[str(py_wd)] = d.isoformat()
-
     return today, today_str, date_to_bit, date_list, date_objs, iso_dates_by_dow
 
 
-def compute_easter_sunday(year):
-    """Anonymous Gregorian Easter algorithm."""
-    a = year % 19
-    b = year // 100
-    c = year % 100
-    d = b // 4
-    e = b % 4
-    f = (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i = c // 4
-    k = c % 4
-    l = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l) // 451
-    month = (h + l - 7 * m + 114) // 31
-    day = ((h + l - 7 * m + 114) % 31) + 1
-    return datetime.date(year, month, day)
+def fetch_uk_bank_holidays(date_objs):
+    """
+    Download official GOV.UK bank holidays JSON so TNDS <BankHolidayOperation>
+    accurately reflects England & Wales and Scotland bank holidays.
+    """
+    tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
+    target_isos = {d.isoformat() for d, _, _ in date_objs}
+    try:
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.1"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
+            events = data.get(div_key, {}).get("events", [])
+            for ev in events:
+                iso = ev.get("date", "")
+                if iso not in target_isos:
+                    continue
+                title = (ev.get("title") or "").lower()
+                tags = tags_by_region_date[bucket][iso]
+                tags.add("AllBankHolidays")
+                if "christmas" in title:
+                    tags.add("ChristmasDay")
+                    tags.add("Christmas")
+                elif "boxing" in title:
+                    tags.add("BoxingDay")
+                    tags.add("Christmas")
+                elif "new year" in title:
+                    tags.add("NewYearsDay")
+                    tags.add("NewYear")
+                elif "good friday" in title:
+                    tags.add("GoodFriday")
+                elif "easter" in title:
+                    tags.add("EasterMonday")
+                elif "early may" in title or "may day" in title:
+                    tags.add("MayDay")
+                elif "spring" in title:
+                    tags.add("SpringBank")
+                elif "summer" in title or "august" in title:
+                    tags.add("LateSummerBankHolidayNotScotland")
+                    tags.add("AugustBankHolidayScotland")
+                elif "st andrew" in title:
+                    tags.add("StAndrewsDay")
+                tags.add("HolidayMondays")
+    except Exception as exc:
+        print(f"Warning: Could not fetch GOV.UK bank holidays ({exc}); continuing without bank holiday overrides.")
+    return tags_by_region_date
 
 
-def get_uk_bank_holiday_tags(d, is_scotland=False):
-    """Return set of TransXChange BankHoliday element tags matching date `d`."""
-    tags = set()
-    y = d.year
+def download_naptan_stops():
+    """
+    Download official DfT NaPTAN CSV (free, keyless) for Great Britain stop
+    coordinates & indicators so TNDS TransXChange stops have exact lat/lng.
+    """
+    naptan = {}
+    csv_path = Path("naptan_stops.csv")
+    t0 = time.monotonic()
+    try:
+        print(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
+        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.1"})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(csv_path, "wb") as f:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+        print(
+            f"Downloaded NaPTAN CSV ({csv_path.stat().st_size / (1024 * 1024):.1f} MB "
+            f"in {time.monotonic() - t0:.1f}s)"
+        )
 
-    # New Year's Day (with substitute weekday if Sat/Sun)
-    nyd = datetime.date(y, 1, 1)
-    nyd_sub = nyd
-    if nyd.weekday() == 5:
-        nyd_sub = datetime.date(y, 1, 3)
-    elif nyd.weekday() == 6:
-        nyd_sub = datetime.date(y, 1, 2)
-    if d == nyd or d == nyd_sub:
-        tags.update({"NewYearsDay", "AllBankHolidays", "AllHolidaysExceptChristmas"})
+        t_parse = time.monotonic()
+        with open(csv_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader, [])
+            col_map = {h.strip(): i for i, h in enumerate(header)}
+            i_atco = col_map.get("ATCOCode", col_map.get("AtcoCode", -1))
+            i_lat = col_map.get("Latitude", -1)
+            i_lng = col_map.get("Longitude", -1)
+            i_common = col_map.get("CommonName", -1)
+            i_loc = col_map.get("LocalityName", -1)
+            i_ind = col_map.get("Indicator", -1)
 
-    if is_scotland:
-        jan2 = datetime.date(y, 1, 2)
-        jan2_sub = jan2
-        if nyd.weekday() == 5:
-            jan2_sub = datetime.date(y, 1, 4)
-        elif nyd.weekday() == 6:
-            jan2_sub = datetime.date(y, 1, 3)
-        elif jan2.weekday() == 5:
-            jan2_sub = datetime.date(y, 1, 4)
-        if d == jan2_sub:
-            tags.update({"Jan2ndScotland", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-
-    # Good Friday & Easter Monday
-    easter = compute_easter_sunday(y)
-    if d == easter - datetime.timedelta(days=2):
-        tags.update({"GoodFriday", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-    if not is_scotland and d == easter + datetime.timedelta(days=1):
-        tags.update({"EasterMonday", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-
-    # Early May Bank Holiday (first Monday of May)
-    may1 = datetime.date(y, 5, 1)
-    early_may = may1 + datetime.timedelta(days=(7 - may1.weekday()) % 7)
-    if d == early_may:
-        tags.update({"MayDay", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-
-    # Spring Bank Holiday (last Monday of May)
-    may31 = datetime.date(y, 5, 31)
-    spring_bank = may31 - datetime.timedelta(days=may31.weekday())
-    if d == spring_bank:
-        tags.update({"SpringBank", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-
-    # Summer Bank Holiday
-    if is_scotland:
-        aug1 = datetime.date(y, 8, 1)
-        scot_aug = aug1 + datetime.timedelta(days=(7 - aug1.weekday()) % 7)
-        if d == scot_aug:
-            tags.update({"LateSummerBankHolidayScotland", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-    else:
-        aug31 = datetime.date(y, 8, 31)
-        ew_aug = aug31 - datetime.timedelta(days=aug31.weekday())
-        if d == ew_aug:
-            tags.update({"LateSummerBankHolidayNotScotland", "AllBankHolidays", "AllHolidaysExceptChristmas"})
-
-    # Christmas Eve / New Year's Eve
-    if d.month == 12 and d.day == 24:
-        tags.add("ChristmasEve")
-    if d.month == 12 and d.day == 31:
-        tags.add("NewYearsEve")
-
-    # Christmas Day & Boxing Day (+ substitute days)
-    xmas = datetime.date(y, 12, 25)
-    boxing = datetime.date(y, 12, 26)
-    xmas_subs = {xmas}
-    boxing_subs = {boxing}
-    if xmas.weekday() == 5:  # Sat
-        xmas_subs.add(datetime.date(y, 12, 27))
-        boxing_subs.add(datetime.date(y, 12, 28))
-    elif xmas.weekday() == 6:  # Sun
-        xmas_subs.add(datetime.date(y, 12, 27))
-    elif boxing.weekday() == 5:  # Fri/Sat
-        boxing_subs.add(datetime.date(y, 12, 28))
-
-    if d in xmas_subs:
-        tags.update({"ChristmasDay", "Christmas", "AllBankHolidays"})
-    if d in boxing_subs:
-        tags.update({"BoxingDay", "Christmas", "AllBankHolidays"})
-
-    return tags
+            if i_atco >= 0 and i_lat >= 0 and i_lng >= 0:
+                max_req = max(i_atco, i_lat, i_lng)
+                for row in reader:
+                    rlen = len(row)
+                    if rlen <= max_req:
+                        continue
+                    atco = row[i_atco].strip()
+                    lat_s = row[i_lat].strip()
+                    lng_s = row[i_lng].strip()
+                    if not atco or not lat_s or not lng_s:
+                        continue
+                    try:
+                        lat = round(float(lat_s), 5)
+                        lng = round(float(lng_s), 5)
+                    except Exception:
+                        continue
+                    if not (49.0 <= lat <= 61.5 and -8.5 <= lng <= 2.5):
+                        continue
+                    common = row[i_common].strip() if (i_common >= 0 and rlen > i_common) else ""
+                    locality = row[i_loc].strip() if (i_loc >= 0 and rlen > i_loc) else ""
+                    ind = row[i_ind].strip()[:24] if (i_ind >= 0 and rlen > i_ind) else ""
+                    if locality and common and locality.lower() not in common.lower():
+                        name = f"{locality}, {common}"
+                    else:
+                        name = common or locality or atco
+                    naptan[atco] = (name, ind, lat, lng)
+        print(
+            f"Indexed {len(naptan):,} NaPTAN stops with WGS84 coordinates "
+            f"({time.monotonic() - t_parse:.1f}s)"
+        )
+    except Exception as exc:
+        print(f"Warning: NaPTAN download failed ({exc}); TNDS will rely on BODS/inline coordinates.")
+    finally:
+        csv_path.unlink(missing_ok=True)
+    return naptan
 
 
-def interpolate_dep_times(dep_arr):
-    """Fill occasional missing intermediate GTFS stop times via linear interpolation."""
-    n = len(dep_arr)
-    last_valid = -1
-    for i in range(n):
-        if dep_arr[i] != DEP_NONE:
-            if last_valid >= 0 and i > last_valid + 1:
-                t_a = dep_arr[last_valid]
-                t_b = dep_arr[i]
-                span = i - last_valid
-                if t_b >= t_a:
-                    for k in range(last_valid + 1, i):
-                        dep_arr[k] = t_a + round((t_b - t_a) * (k - last_valid) / span)
-            last_valid = i
+def fill_missing_times(seq_times):
+    """
+    Linearly interpolate missing stop times (DEP_NONE) inside a single trip so
+    every stop has an accurate minute value.
+    """
+    n = len(seq_times)
+    if n == 0:
+        return seq_times
+    known = [(i, t) for i, t in enumerate(seq_times) if t != DEP_NONE]
+    if not known:
+        return [DEP_NONE] * n
+    if len(known) == n:
+        return seq_times
+
+    out = list(seq_times)
+    first_i, first_t = known[0]
+    for i in range(first_i):
+        out[i] = max(0, first_t - (first_i - i))
+
+    for k in range(len(known) - 1):
+        i1, t1 = known[k]
+        i2, t2 = known[k + 1]
+        gap = i2 - i1
+        if gap > 1:
+            dt = max(0, t2 - t1)
+            for j in range(1, gap):
+                out[i1 + j] = t1 + int(round(dt * j / gap))
+
+    last_i, last_t = known[-1]
+    for i in range(last_i + 1, n):
+        out[i] = min(DEP_NONE - 1, last_t + (i - last_i))
+    return out
 
 
-def match_subsequence(sub_seq, main_seq, main_set):
-    """Return index mapping if sub_seq is an ordered subsequence of main_seq, else None."""
+def align_subpattern_to_main(sub_seq, main_seq):
+    """
+    Check whether sub_seq is an ordered subsequence of main_seq (i.e. a short
+    working or mid-route start on the exact same corridor). Returns mapping of
+    sub_idx -> main_idx if aligned, or None if it detours off the main route.
+    """
     if len(sub_seq) > len(main_seq):
         return None
-    for s in sub_seq:
-        if s not in main_set:
-            return None
-    matched = []
-    m_idx = 0
+    mapping = []
+    pos = 0
     m_len = len(main_seq)
-    for s in sub_seq:
-        while m_idx < m_len and main_seq[m_idx] != s:
-            m_idx += 1
-        if m_idx == m_len:
+    for sid in sub_seq:
+        found = -1
+        for j in range(pos, m_len):
+            if main_seq[j] == sid:
+                found = j
+                break
+        if found < 0:
             return None
-        matched.append(m_idx)
-        m_idx += 1
-    return matched
+        mapping.append(found)
+        pos = found + 1
+    return mapping
 
 
-def pick_corridor_anchor(candidate_seqs, patterns_data):
+def count_mask_days(mask):
+    c = 0
+    m = mask & 0x7F
+    while m:
+        c += m & 1
+        m >>= 1
+    return c
+
+
+def build_direction_dict(dir_id, main_seq, main_headsign, trips_records, stops_list, is_variant=False, variant_stop=""):
     """
-    Pick the best anchor stop sequence from candidate_seqs:
-    Start with the highest-weight pattern, then promote to a longer superset
-    corridor if one runs regularly (>=10% of peak weight) so full trips and
-    short workings merge cleanly into one corridor.
+    Assemble a compact direction object with exact per-stop 7-day departure
+    lists `t: [[depMins, dowMask], [depMins, dowMask, shortDestIdx], ...]`.
     """
-    heaviest = max(
-        candidate_seqs,
-        key=lambda seq: (patterns_data[seq]["weight"], len(seq)),
-    )
-    peak_w = patterns_data[heaviest]["weight"]
-    min_superset_w = max(1, int(peak_w * 0.10)) if peak_w > 0 else 0
+    if len(main_seq) < 2:
+        return None
 
-    best_anchor = heaviest
-    for seq in candidate_seqs:
-        if len(seq) <= len(best_anchor):
-            continue
-        if patterns_data[seq]["weight"] < min_superset_w:
-            continue
-        if match_subsequence(heaviest, seq, set(seq)) is not None:
-            if len(seq) > len(best_anchor) or (
-                len(seq) == len(best_anchor)
-                and patterns_data[seq]["weight"] > patterns_data[best_anchor]["weight"]
-            ):
-                best_anchor = seq
-    return best_anchor
-
-
-def build_corridor_direction(
-    dir_id_int,
-    anchor_seq,
-    member_mappings,
-    patterns_data,
-    stops_list,
-    is_variant=False,
-    main_stop_set=None,
-):
-    """Build a single direction/variant object with exact per-stop 7-day schedules."""
-    n_stops = len(anchor_seq)
-    stop_deps = [defaultdict(int) for _ in range(n_stops)]
-    offset_samples = [[] for _ in range(n_stops)]
-    headsign_counts = defaultdict(int)
     short_dests = []
-    short_dest_idx_map = {}
-    total_weekly_runs = 0
+    short_dest_to_idx = {}
+    stop_departures = [defaultdict(int) for _ in range(len(main_seq))]
+    offset_samples = [[] for _ in range(len(main_seq))]
+    weekly_runs = 0
 
-    anchor_end_name = stops_list[anchor_seq[-1]][1]
+    main_end_stop_idx = main_seq[-1]
+    main_end_name = stops_list[main_end_stop_idx][1]
 
-    for pat_seq, matched_indices in member_mappings:
-        pdata = patterns_data[pat_seq]
-        for hs, cnt in pdata["headsigns"].items():
-            headsign_counts[hs] += cnt
+    for mapped_indices, times_list, mask, trip_end_sidx in trips_records:
+        if mask:
+            weekly_runs += count_mask_days(mask)
 
-        is_short = matched_indices[-1] < (n_stops - 1)
-        short_idx = -1
-        if is_short:
-            end_name = stops_list[pat_seq[-1]][1]
-            if end_name and end_name.lower() != anchor_end_name.lower():
-                if end_name not in short_dest_idx_map:
-                    short_dest_idx_map[end_name] = len(short_dests)
-                    short_dests.append(end_name)
-                short_idx = short_dest_idx_map[end_name]
+        short_idx = None
+        if trip_end_sidx != main_end_stop_idx:
+            dest_name = stops_list[trip_end_sidx][1]
+            if dest_name and dest_name.lower() != main_end_name.lower():
+                if dest_name not in short_dest_to_idx:
+                    short_dest_to_idx[dest_name] = len(short_dests)
+                    short_dests.append(dest_name)
+                short_idx = short_dest_to_idx[dest_name]
 
-        for trip_mask, dep_times in pdata["trips"]:
-            if trip_mask:
-                total_weekly_runs += trip_mask.bit_count()
+        t0 = None
+        if mapped_indices and mapped_indices[0] == 0 and times_list[0] != DEP_NONE:
+            t0 = times_list[0]
 
-            t0 = dep_times[0] if (matched_indices[0] == 0 and dep_times[0] != DEP_NONE) else None
-
-            for p_i, m_i in enumerate(matched_indices):
-                dm = dep_times[p_i]
-                if dm == DEP_NONE:
-                    continue
-                if trip_mask:
-                    stop_deps[m_i][(dm, short_idx)] |= trip_mask
-                if t0 is not None and dm >= t0 and (dm - t0) <= 240:
-                    offset_samples[m_i].append(dm - t0)
-
-    if headsign_counts:
-        headsign = max(headsign_counts.items(), key=lambda x: x[1])[0]
-    else:
-        headsign = anchor_end_name
-
-    hs_lower = headsign.lower()
-
-    stops_out = []
-    prev_offset = 0
-    for idx, s_idx in enumerate(anchor_seq):
-        sid, sname, sind, slat, slng = stops_list[s_idx]
-        samples = offset_samples[idx]
-        if samples:
-            samples.sort()
-            off = samples[len(samples) // 2]
-            if off < prev_offset:
-                off = prev_offset
-        else:
-            off = 0 if idx == 0 else prev_offset + 2
-        off = min(off, 240)
-        prev_offset = off
-
-        raw_map = stop_deps[idx]
-        merged_t = defaultdict(int)
-        for (dm, s_i), mask in raw_map.items():
-            if not mask:
+        for pos_in_trip, m_idx in enumerate(mapped_indices):
+            dep_m = times_list[pos_in_trip]
+            if dep_m == DEP_NONE:
                 continue
-            eff_si = s_i
-            if eff_si >= 0 and short_dests[eff_si].lower() == hs_lower:
-                eff_si = -1
-            merged_t[(dm, eff_si)] |= mask
+            if t0 is not None and len(offset_samples[m_idx]) < 24:
+                off = dep_m - t0
+                if 0 <= off <= 240:
+                    offset_samples[m_idx].append(off)
+            # Only record boarding departures (skip final alighting stop of trip)
+            if pos_in_trip < len(mapped_indices) - 1 and mask:
+                key = (dep_m, short_idx)
+                stop_departures[m_idx][key] |= mask
 
-        t_list = []
-        for (dm, eff_si), mask in sorted(merged_t.items(), key=lambda x: (x[0][0], x[0][1])):
-            if eff_si >= 0:
-                t_list.append([dm, mask, eff_si])
+    # Compute median offsetMins for each stop
+    prev_off = 0
+    stops_out = []
+    for i, s_idx in enumerate(main_seq):
+        sid, sname, sind, slat, slng = stops_list[s_idx]
+        if offset_samples[i]:
+            s_arr = sorted(offset_samples[i])
+            off = s_arr[len(s_arr) // 2]
+            if off < prev_off:
+                off = prev_off
+        else:
+            off = 0 if i == 0 else prev_off + 2
+        prev_off = off
+
+        # Pack sorted departures for this stop
+        t_entries = []
+        for (dep_m, s_dest_i), d_mask in sorted(stop_departures[i].items(), key=lambda x: (x[0][0], -1 if x[0][1] is None else x[0][1])):
+            if s_dest_i is None:
+                t_entries.append([dep_m, d_mask])
             else:
-                t_list.append([dm, mask])
+                t_entries.append([dep_m, d_mask, s_dest_i])
 
         stops_out.append({
             "id": sid,
@@ -463,121 +434,151 @@ def build_corridor_direction(
             "indicator": sind,
             "lat": slat,
             "lng": slng,
-            "offsetMins": off,
-            "t": t_list,
+            "offsetMins": min(off, 240),
+            "t": t_entries,
         })
 
-    wk_set, sat_set, sun_set = set(), set(), set()
-    for entry in stops_out[0]["t"]:
-        dm, mask = entry[0], entry[1]
-        if mask & MASK_WEEKDAYS:
-            wk_set.add(dm)
-        if mask & MASK_SAT:
-            sat_set.add(dm)
-        if mask & MASK_SUN:
-            sun_set.add(dm)
+    headsign = (main_headsign or "").strip() or stops_out[-1]["name"]
+    via_mid = stops_out[len(stops_out) // 2]["name"] if len(stops_out) > 2 else ""
 
-    wk_list = sorted(wk_set)
-    day_deps = [m for m in wk_list if 480 <= m <= 1080]
-    if len(day_deps) >= 2:
-        gaps = [
-            day_deps[i + 1] - day_deps[i]
-            for i in range(len(day_deps) - 1)
-            if 1 <= (day_deps[i + 1] - day_deps[i]) <= 120
-        ]
-        headway = sorted(gaps)[len(gaps) // 2] if gaps else 15
-    else:
-        headway = 30
-
-    via_mid = stops_out[n_stops // 2]["name"] if n_stops > 2 else ""
-
-    variant_stop = ""
-    if is_variant and main_stop_set:
-        unique_stops = [s_idx for s_idx in anchor_seq if s_idx not in main_stop_set]
-        if unique_stops:
-            variant_stop = stops_list[unique_stops[len(unique_stops) // 2]][1]
-
-    dir_obj = {
-        "dirId": dir_id_int,
-        "isVariant": is_variant,
-        "weeklyRuns": total_weekly_runs,
+    d_obj = {
+        "dirId": dir_id,
+        "isVariant": bool(is_variant),
         "headsign": headsign,
         "via": via_mid,
-        "headwayMins": headway,
-        "sched": {
-            "wk": wk_list,
-            "sat": sorted(sat_set),
-            "sun": sorted(sun_set),
-        },
         "stops": stops_out,
+        "weeklyRuns": weekly_runs,
     }
-    if short_dests:
-        dir_obj["shortDests"] = short_dests
     if variant_stop:
-        dir_obj["variantStop"] = variant_stop
+        d_obj["variantStop"] = variant_stop
+    if short_dests:
+        d_obj["shortDests"] = short_dests
+    return d_obj
 
-    return dir_obj
 
-
-def cluster_direction_patterns(d_id, patterns_data, stops_list):
-    """Cluster patterns for one (route, direction) into 1 main corridor + up to N variants."""
-    remaining = list(patterns_data.keys())
-    if not remaining:
+def cluster_direction_patterns(dir_id, pattern_map, stops_list):
+    """
+    Given pattern_map: {stop_idx_tuple: {"headsign": str, "trips": [(times_list, mask), ...], "runs": int}},
+    select the primary corridor pattern, absorb exact subsequences (mid-route starts &
+    short workings) into it, and preserve up to 3 genuine detour variants.
+    """
+    if not pattern_map:
         return None, []
 
-    main_anchor = pick_corridor_anchor(remaining, patterns_data)
-    main_set = set(main_anchor)
-    main_members = []
-    unmatched = []
+    # Score candidate main patterns: prefer high weekly frequency + full length
+    def main_score(item):
+        seq, info = item
+        runs = info["runs"]
+        length = len(seq)
+        # Prefer full-length frequent patterns over tiny 2-stop short workings
+        return (runs * math.sqrt(max(1, length)), length, runs)
 
-    for seq in remaining:
-        mapped = match_subsequence(seq, main_anchor, main_set)
-        if mapped is not None:
-            main_members.append((seq, mapped))
-        else:
-            unmatched.append(seq)
+    sorted_pats = sorted(pattern_map.items(), key=main_score, reverse=True)
+    main_seq, main_info = sorted_pats[0]
+    main_set = set(main_seq)
 
-    main_dir_obj = build_corridor_direction(
-        d_id,
-        main_anchor,
-        main_members,
-        patterns_data,
-        stops_list,
-        is_variant=False,
-        main_stop_set=None,
+    # Check if a slightly longer superset pattern covers main_seq with decent runs
+    for seq, info in sorted_pats[1:12]:
+        if len(seq) > len(main_seq) and info["runs"] >= max(3, int(main_info["runs"] * 0.15)):
+            if align_subpattern_to_main(main_seq, seq) is not None:
+                main_seq, main_info = seq, info
+                main_set = set(main_seq)
+                break
+
+    main_trips = []
+    remaining = []
+
+    for seq, info in sorted_pats:
+        if seq == main_seq:
+            full_map = list(range(len(seq)))
+            for times_list, mask in info["trips"]:
+                main_trips.append((full_map, times_list, mask, seq[-1]))
+            continue
+
+        # Exact ordered subsequence -> absorb as short-working / mid-route start
+        sub_map = align_subpattern_to_main(seq, main_seq)
+        if sub_map is not None:
+            for times_list, mask in info["trips"]:
+                main_trips.append((sub_map, times_list, mask, seq[-1]))
+            continue
+
+        # Check near-identical corridor (>=85% stops in main_set): fold shared stops into main
+        overlap = sum(1 for s in seq if s in main_set)
+        if len(seq) >= 2 and (overlap / len(seq)) >= 0.85:
+            main_pos = {s: idx for idx, s in enumerate(main_seq)}
+            matched_pos = []
+            matched_sub_indices = []
+            last_p = -1
+            for s_i, s in enumerate(seq):
+                p = main_pos.get(s)
+                if p is not None and p > last_p:
+                    matched_pos.append(p)
+                    matched_sub_indices.append(s_i)
+                    last_p = p
+            if len(matched_pos) >= 2:
+                for times_list, mask in info["trips"]:
+                    sub_times = [times_list[k] for k in matched_sub_indices]
+                    main_trips.append((matched_pos, sub_times, mask, seq[-1]))
+                continue
+
+        remaining.append((seq, info))
+
+    main_dir = build_direction_dict(
+        dir_id, main_seq, main_info["headsign"], main_trips, stops_list, is_variant=False
     )
+    if not main_dir:
+        return None, []
 
+    # Group remaining genuine detour patterns into up to 3 special variants
     variants_out = []
-    while unmatched and len(variants_out) < MAX_VARIANTS_PER_DIR:
-        var_anchor = pick_corridor_anchor(unmatched, patterns_data)
-        var_members = []
-        still_left = []
+    remaining.sort(key=lambda x: (x[1]["runs"], len(x[0])), reverse=True)
+    used_var_seqs = []
 
-        var_set = set(var_anchor)
-        for seq in unmatched:
-            mapped = match_subsequence(seq, var_anchor, var_set)
-            if mapped is not None:
-                var_members.append((seq, mapped))
-            else:
-                still_left.append(seq)
+    for seq, info in remaining:
+        if len(variants_out) >= 3:
+            break
+        if info["runs"] <= 0 and len(variants_out) >= 1:
+            continue
+        # Skip if subsequence of an already chosen variant
+        if any(align_subpattern_to_main(seq, prev_seq) is not None for prev_seq in used_var_seqs):
+            continue
 
-        var_dir_obj = build_corridor_direction(
-            d_id,
-            var_anchor,
-            var_members,
-            patterns_data,
+        # Pick a distinctive stop name that is NOT on the main route
+        distinct_stops = [stops_list[s][1] for s in seq if s not in main_set]
+        variant_stop = distinct_stops[len(distinct_stops) // 2] if distinct_stops else ""
+
+        var_trips = []
+        full_map = list(range(len(seq)))
+        for times_list, mask in info["trips"]:
+            var_trips.append((full_map, times_list, mask, seq[-1]))
+
+        # Also absorb any remaining subsequences of this variant
+        for o_seq, o_info in remaining:
+            if o_seq == seq:
+                continue
+            sm = align_subpattern_to_main(o_seq, seq)
+            if sm is not None:
+                for times_list, mask in o_info["trips"]:
+                    var_trips.append((sm, times_list, mask, o_seq[-1]))
+
+        v_dir = build_direction_dict(
+            dir_id,
+            seq,
+            info["headsign"],
+            var_trips,
             stops_list,
             is_variant=True,
-            main_stop_set=main_set,
+            variant_stop=variant_stop,
         )
-        variants_out.append(var_dir_obj)
-        unmatched = still_left
+        if v_dir:
+            variants_out.append(v_dir)
+            used_var_seqs.append(seq)
 
-    return main_dir_obj, variants_out
+    return main_dir, variants_out
 
 
 def write_route_artifacts(
-    clean_id_prefix,
+    source_prefix,
     raw_id,
     number,
     operator,
@@ -589,24 +590,26 @@ def write_route_artifacts(
     prefix_index_records,
     bods_line_stops=None,
 ):
-    """Write individual route JSON and register into summary & prefix indexes."""
-    if not main_dirs:
+    """
+    Write individual route JSON and register in route_summaries, prefix_index_records,
+    and bods_line_stops for deduplication.
+    """
+    all_dirs = main_dirs + var_dirs
+    if not all_dirs:
         return False
 
-    directions_out = main_dirs + var_dirs
-
-    region_counts = defaultdict(int)
-    has_bolton = False
-    has_coords = False
+    # Strip internal weeklyRuns field before serialization
+    all_coords = []
     min_lat, max_lat = 90.0, -90.0
     min_lng, max_lng = 180.0, -180.0
+    norm_ln = normalize_line_key(number)
 
-    norm_num = normalize_line_key(number) if bods_line_stops is not None else None
-
-    for d_obj in directions_out:
+    for d_obj in all_dirs:
+        d_obj.pop("weeklyRuns", None)
         for st in d_obj["stops"]:
-            lat, lng = st["lat"], st["lng"]
-            has_coords = True
+            lat = st["lat"]
+            lng = st["lng"]
+            all_coords.append((lat, lng))
             if lat < min_lat:
                 min_lat = lat
             if lat > max_lat:
@@ -615,36 +618,32 @@ def write_route_artifacts(
                 min_lng = lng
             if lng > max_lng:
                 max_lng = lng
-            r_c, sub_c = classify_region(lat, lng)
-            if sub_c == "bolton":
-                has_bolton = True
-            elif r_c != "other_uk":
-                region_counts[r_c] += 1
-            if bods_line_stops is not None and norm_num:
-                bods_line_stops[norm_num].add(st["id"])
+            if bods_line_stops is not None and norm_ln:
+                bods_line_stops[norm_ln].add(st["id"])
 
-    if not has_coords:
+    if not all_coords:
         return False
 
-    if has_bolton:
-        region, subregion = "manchester", "bolton"
-    elif region_counts:
-        region = max(region_counts.items(), key=lambda x: x[1])[0]
-        subregion = ""
-    else:
-        region, subregion = "other_uk", ""
+    # Classify region by checking EVERY stop on the route (prefer Bolton if touched)
+    region, subregion = "other_uk", ""
+    for lat, lng in all_coords:
+        r_c, sub_c = classify_region(lat, lng)
+        if sub_c == "bolton":
+            region, subregion = r_c, sub_c
+            break
+        if region == "other_uk" and r_c != "other_uk":
+            region, subregion = r_c, sub_c
 
     bg, fg = operator_color(operator)
-    base_id = f"{clean_id_prefix}-{safe_filename(raw_id)}"
+    base_id = f"{source_prefix}-{safe_filename(raw_id)}"
     clean_id = base_id
     suffix = 2
     while clean_id in used_clean_ids:
-        clean_id = f"{base_id}-{suffix}"
+        clean_id = f"{base_id}_{suffix}"
         suffix += 1
     used_clean_ids.add(clean_id)
 
     route_obj = {
-        "v": 2,
         "id": clean_id,
         "number": number,
         "region": region,
@@ -652,12 +651,16 @@ def write_route_artifacts(
         "operator": operator,
         "color": bg,
         "textColor": fg,
+        "source": source_prefix,
         "generatedDate": today_str,
-        "directions": directions_out,
+        "directions": all_dirs,
     }
 
     with open(ROUTES_DIR / f"{clean_id}.json", "w", encoding="utf-8") as f:
         json.dump(route_obj, f, ensure_ascii=False, separators=(",", ":"))
+
+    out_head = main_dirs[0]["headsign"] if len(main_dirs) > 0 else all_dirs[0]["headsign"]
+    in_head = main_dirs[1]["headsign"] if len(main_dirs) > 1 else ""
 
     route_summaries.append({
         "id": clean_id,
@@ -667,10 +670,10 @@ def write_route_artifacts(
         "operator": operator,
         "color": bg,
         "textColor": fg,
-        "out": main_dirs[0]["headsign"],
-        "in": main_dirs[1]["headsign"] if len(main_dirs) > 1 else "",
-        "variants": len(var_dirs),
+        "out": out_head,
+        "in": in_head,
         "bbox": [round(min_lat, 4), round(min_lng, 4), round(max_lat, 4), round(max_lng, 4)],
+        "variants": len(var_dirs),
     })
 
     prefix_index_records.append({
@@ -678,177 +681,54 @@ def write_route_artifacts(
         "region": region,
         "subregion": subregion,
     })
-
     return True
 
 
 # ==============================================================================
-# PART 2: OFFICIAL NaPTAN & TNDS (TransXChange XML) MERGE ENGINE
+# TNDS (TransXChange XML) PARSING & ZERO-LOSS PRE-SCREENING
 # ==============================================================================
-def local_tag(tag):
+
+def _local(tag):
     if "}" in tag:
         return tag.rsplit("}", 1)[1]
     return tag
 
 
-def child_text(elem, tag_name):
+def _child_text(elem, child_name):
     if elem is None:
         return ""
     for ch in elem:
-        if local_tag(ch.tag) == tag_name:
+        if _local(ch.tag) == child_name:
             return (ch.text or "").strip()
     return ""
 
 
-def find_child(elem, tag_name):
+def _find_child(elem, child_name):
     if elem is None:
         return None
     for ch in elem:
-        if local_tag(ch.tag) == tag_name:
+        if _local(ch.tag) == child_name:
             return ch
     return None
 
 
-def find_children(elem, tag_name):
+def _iter_children(elem, child_name):
     if elem is None:
-        return []
-    return [ch for ch in elem if local_tag(ch.tag) == tag_name]
-
-
-def parse_iso_date(s):
-    if not s:
-        return None
-    try:
-        return datetime.date.fromisoformat(s.strip()[:10])
-    except Exception:
-        return None
-
-
-def download_naptan_stops():
-    """
-    Download official DfT NaPTAN CSV (free, keyless) for Great Britain stop
-    coordinates & indicators so TNDS TransXChange stops have exact lat/lng.
-    """
-    naptan = {}
-    csv_path = Path("naptan_stops.csv")
-    try:
-        print(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
-        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.0"})
-        with urllib.request.urlopen(req, timeout=240) as resp, open(csv_path, "wb") as f:
-            while True:
-                chunk = resp.read(1024 * 1024)
-                if not chunk:
-                    break
-                f.write(chunk)
-        print(f"Downloaded NaPTAN CSV ({csv_path.stat().st_size / (1024 * 1024):.1f} MB)")
-
-        with open(csv_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                atco = (row.get("ATCOCode") or row.get("AtcoCode") or "").strip()
-                if not atco:
-                    continue
-                lat_s = (row.get("Latitude") or "").strip()
-                lng_s = (row.get("Longitude") or "").strip()
-                if not lat_s or not lng_s:
-                    continue
-                try:
-                    lat = round(float(lat_s), 5)
-                    lng = round(float(lng_s), 5)
-                except Exception:
-                    continue
-                if not (49.0 <= lat <= 61.5 and -8.5 <= lng <= 2.5):
-                    continue
-                common = (row.get("CommonName") or "").strip()
-                locality = (row.get("LocalityName") or "").strip()
-                ind = (row.get("Indicator") or "").strip()[:24]
-                if locality and common and locality.lower() not in common.lower():
-                    name = f"{locality}, {common}"
-                else:
-                    name = common or locality or atco
-                naptan[atco] = (name, ind, lat, lng)
-        print(f"Indexed {len(naptan)} NaPTAN stops with WGS84 coordinates")
-    except Exception as exc:
-        print(f"Warning: NaPTAN download failed ({exc}); TNDS will rely on BODS/inline coordinates.")
-    finally:
-        csv_path.unlink(missing_ok=True)
-    return naptan
-
-
-def connect_tnds_ftp():
-    """Connect to TNDS FTP (supports standard FTP passive mode with FTP_TLS fallback)."""
-    try:
-        ftp = ftplib.FTP(timeout=90)
-        ftp.connect(TNDS_HOST, 21)
-        ftp.login(TNDS_USER, TNDS_PASS)
-        ftp.set_pasv(True)
-        return ftp
-    except Exception as e1:
-        print(f"Standard FTP login failed ({e1}), trying FTP_TLS ...")
-        ftp = ftplib.FTP_TLS(timeout=90)
-        ftp.connect(TNDS_HOST, 21)
-        ftp.login(TNDS_USER, TNDS_PASS)
-        ftp.prot_p()
-        ftp.set_pasv(True)
-        return ftp
-
-
-def discover_tnds_zip_files(ftp):
-    """Find regional GB .zip paths on TNDS FTP (root or TXC2.1/TXC2.5 subfolder)."""
-    want_set = {f"{r}.ZIP" for r in TNDS_REGIONS}
-
-    def list_dir(path=""):
-        try:
-            items = ftp.nlst(path) if path else ftp.nlst()
-            return items or []
-        except Exception:
-            return []
-
-    def match_zips(entries):
-        found = []
-        for entry in entries:
-            base = entry.rstrip("/").rsplit("/", 1)[-1]
-            if base.upper() in want_set:
-                found.append((base.rsplit(".", 1)[0].upper(), entry))
-        return found
-
-    root_entries = list_dir()
-    matched = match_zips(root_entries)
-    if matched:
-        return sorted(matched)
-
-    # Check common TNDS subdirectories (e.g. TXC2.1, TXC2.5)
-    preferred_subdirs = []
-    other_subdirs = []
-    for entry in root_entries:
-        base = entry.rstrip("/").rsplit("/", 1)[-1]
-        if "." in base and base.lower().endswith((".zip", ".csv", ".txt", ".pdf")):
-            continue
-        if "2.1" in base or "2.5" in base or "txc" in base.lower():
-            preferred_subdirs.append(entry)
-        else:
-            other_subdirs.append(entry)
-
-    for sub in preferred_subdirs + other_subdirs:
-        sub_entries = list_dir(sub)
-        matched = match_zips(sub_entries)
-        if matched:
-            return sorted(matched)
-
-    return []
+        return
+    for ch in elem:
+        if _local(ch.tag) == child_name:
+            yield ch
 
 
 def parse_date_ranges(container_elem):
     ranges = []
     if container_elem is None:
         return ranges
-    for dr in find_children(container_elem, "DateRange"):
-        s = parse_iso_date(child_text(dr, "StartDate"))
-        e = parse_iso_date(child_text(dr, "EndDate"))
+    for dr in _iter_children(container_elem, "DateRange"):
+        s = parse_iso_date(_child_text(dr, "StartDate"))
+        e = parse_iso_date(_child_text(dr, "EndDate")) or s
         if s and e:
             ranges.append((s, e))
-        elif s:
-            ranges.append((s, s))
     return ranges
 
 
@@ -859,253 +739,248 @@ def date_in_ranges(d, ranges):
     return False
 
 
-def parse_operating_profile(op_elem):
-    """Extract structured TransXChange OperatingProfile dictionary."""
+def parse_txc_operating_profile(op_elem):
+    """
+    Parse a TransXChange <OperatingProfile> element into a compact dict.
+    """
     if op_elem is None:
         return None
+
     prof = {
-        "has_regular": False,
-        "dow_mask": 0,
-        "holidays_only": False,
+        "dow_mask": None,
+        "special_op": [],
+        "special_non_op": [],
+        "bh_op": set(),
+        "bh_non_op": set(),
         "so_op_work": [],
         "so_op_hol": [],
-        "so_nonop_work": [],
-        "so_nonop_hol": [],
-        "spec_op": [],
-        "spec_nonop": [],
-        "bh_op": set(),
-        "bh_nonop": set(),
+        "so_non_work": [],
+        "so_non_hol": [],
     }
 
-    reg = find_child(op_elem, "RegularDayType")
+    reg = _find_child(op_elem, "RegularDayType")
     if reg is not None:
-        prof["has_regular"] = True
-        if find_child(reg, "HolidaysOnly") is not None:
-            prof["holidays_only"] = True
-        dow = find_child(reg, "DaysOfWeek")
-        if dow is not None:
-            m = 0
-            for ch in dow:
-                t = local_tag(ch.tag)
+        dow_el = _find_child(reg, "DaysOfWeek")
+        if dow_el is not None:
+            mask = 0
+            for ch in dow_el:
+                t = _local(ch.tag)
                 if t == "Monday":
-                    m |= 1 << 0
+                    mask |= 1 << 0
                 elif t == "Tuesday":
-                    m |= 1 << 1
+                    mask |= 1 << 1
                 elif t == "Wednesday":
-                    m |= 1 << 2
+                    mask |= 1 << 2
                 elif t == "Thursday":
-                    m |= 1 << 3
+                    mask |= 1 << 3
                 elif t == "Friday":
-                    m |= 1 << 4
+                    mask |= 1 << 4
                 elif t == "Saturday":
-                    m |= 1 << 5
+                    mask |= 1 << 5
                 elif t == "Sunday":
-                    m |= 1 << 6
+                    mask |= 1 << 6
                 elif t == "MondayToFriday":
-                    m |= 0b0011111
+                    mask |= 0b0011111
                 elif t == "MondayToSaturday":
-                    m |= 0b0111111
+                    mask |= 0b0111111
                 elif t == "MondayToSunday":
-                    m |= 0b1111111
+                    mask |= 0b1111111
                 elif t == "Weekend":
-                    m |= 0b1100000
+                    mask |= 0b1100000
                 elif t == "NotSaturday":
-                    m |= 0b1011111
-            prof["dow_mask"] = m
+                    mask |= 0b1011111
+                elif t == "NotMonday":
+                    mask |= 0b1111110
+                elif t == "NotTuesday":
+                    mask |= 0b1111101
+                elif t == "NotWednesday":
+                    mask |= 0b1111011
+                elif t == "NotThursday":
+                    mask |= 0b1110111
+                elif t == "NotFriday":
+                    mask |= 0b1101111
+                elif t == "NotSunday":
+                    mask |= 0b0111111
+            prof["dow_mask"] = mask
+        elif _find_child(reg, "HolidaysOnly") is not None:
+            prof["dow_mask"] = 0
 
-    so_dt = find_child(op_elem, "ServicedOrganisationDayType")
-    if so_dt is not None:
-        for ops in find_children(so_dt, "DaysOfOperation"):
-            for wd in find_children(ops, "WorkingDays"):
-                for ref in find_children(wd, "ServicedOrganisationRef"):
+    spec = _find_child(op_elem, "SpecialDaysOperation")
+    if spec is not None:
+        prof["special_op"] = parse_date_ranges(_find_child(spec, "DaysOfOperation"))
+        prof["special_non_op"] = parse_date_ranges(_find_child(spec, "DaysOfNonOperation"))
+
+    bh = _find_child(op_elem, "BankHolidayOperation")
+    if bh is not None:
+        bh_op_el = _find_child(bh, "DaysOfOperation")
+        if bh_op_el is not None:
+            for ch in bh_op_el:
+                prof["bh_op"].add(_local(ch.tag))
+        bh_non_el = _find_child(bh, "DaysOfNonOperation")
+        if bh_non_el is not None:
+            for ch in bh_non_el:
+                prof["bh_non_op"].add(_local(ch.tag))
+
+    so = _find_child(op_elem, "ServicedOrganisationDayType")
+    if so is not None:
+        so_op = _find_child(so, "DaysOfOperation")
+        if so_op is not None:
+            for wd in _iter_children(so_op, "WorkingDays"):
+                for ref in _iter_children(wd, "ServicedOrganisationRef"):
                     if ref.text and ref.text.strip():
                         prof["so_op_work"].append(ref.text.strip())
-            for hd in find_children(ops, "Holidays"):
-                for ref in find_children(hd, "ServicedOrganisationRef"):
+            for hl in _iter_children(so_op, "Holidays"):
+                for ref in _iter_children(hl, "ServicedOrganisationRef"):
                     if ref.text and ref.text.strip():
                         prof["so_op_hol"].append(ref.text.strip())
-        for nops in find_children(so_dt, "DaysOfNonOperation"):
-            for wd in find_children(nops, "WorkingDays"):
-                for ref in find_children(wd, "ServicedOrganisationRef"):
+        so_non = _find_child(so, "DaysOfNonOperation")
+        if so_non is not None:
+            for wd in _iter_children(so_non, "WorkingDays"):
+                for ref in _iter_children(wd, "ServicedOrganisationRef"):
                     if ref.text and ref.text.strip():
-                        prof["so_nonop_work"].append(ref.text.strip())
-            for hd in find_children(nops, "Holidays"):
-                for ref in find_children(hd, "ServicedOrganisationRef"):
+                        prof["so_non_work"].append(ref.text.strip())
+            for hl in _iter_children(so_non, "Holidays"):
+                for ref in _iter_children(hl, "ServicedOrganisationRef"):
                     if ref.text and ref.text.strip():
-                        prof["so_nonop_hol"].append(ref.text.strip())
-
-    spec = find_child(op_elem, "SpecialDaysOperation")
-    if spec is not None:
-        for ops in find_children(spec, "DaysOfOperation"):
-            prof["spec_op"].extend(parse_date_ranges(ops))
-        for nops in find_children(spec, "DaysOfNonOperation"):
-            prof["spec_nonop"].extend(parse_date_ranges(nops))
-
-    bh = find_child(op_elem, "BankHolidayOperation")
-    if bh is not None:
-        for ops in find_children(bh, "DaysOfOperation"):
-            for ch in ops:
-                prof["bh_op"].add(local_tag(ch.tag))
-        for nops in find_children(bh, "DaysOfNonOperation"):
-            for ch in nops:
-                prof["bh_nonop"].add(local_tag(ch.tag))
+                        prof["so_non_hol"].append(ref.text.strip())
 
     return prof
 
 
 def evaluate_txc_7day_mask(
-    service_prof,
+    svc_prof,
     vj_prof,
-    svc_start,
-    svc_end,
+    op_start,
+    op_end,
     serviced_orgs,
     date_objs,
-    bank_hol_tags_by_date,
+    bh_tags_map,
 ):
-    """Evaluate exact 7-day bitmask for a TransXChange VehicleJourney."""
-    # Inherit from service profile when VJ omits a sub-profile
-    if vj_prof and vj_prof["has_regular"]:
-        base_dow = vj_prof["dow_mask"]
-        holidays_only = vj_prof["holidays_only"]
-    elif service_prof and service_prof["has_regular"]:
-        base_dow = service_prof["dow_mask"]
-        holidays_only = service_prof["holidays_only"]
-    else:
-        base_dow = 0b1111111
-        holidays_only = False
+    """
+    Compute the exact 7-bit active day mask (Mon=bit0 .. Sun=bit6) for a
+    TransXChange VehicleJourney across the next 7 UK dates.
+    """
+    # Merge service-level and journey-level operating profiles
+    dow_mask = 0b0011111
+    if svc_prof and svc_prof["dow_mask"] is not None:
+        dow_mask = svc_prof["dow_mask"]
+    if vj_prof and vj_prof["dow_mask"] is not None:
+        dow_mask = vj_prof["dow_mask"]
 
-    has_vj_so = bool(
-        vj_prof
-        and (
-            vj_prof["so_op_work"]
-            or vj_prof["so_op_hol"]
-            or vj_prof["so_nonop_work"]
-            or vj_prof["so_nonop_hol"]
-        )
-    )
-    so_src = vj_prof if has_vj_so else service_prof
+    active_prof = vj_prof if vj_prof is not None else svc_prof
+    special_op = (svc_prof["special_op"] if svc_prof else []) + (vj_prof["special_op"] if vj_prof else [])
+    special_non_op = (svc_prof["special_non_op"] if svc_prof else []) + (vj_prof["special_non_op"] if vj_prof else [])
+    bh_op = (svc_prof["bh_op"] if svc_prof else set()) | (vj_prof["bh_op"] if vj_prof else set())
+    bh_non_op = (svc_prof["bh_non_op"] if svc_prof else set()) | (vj_prof["bh_non_op"] if vj_prof else set())
 
-    spec_op = (vj_prof["spec_op"] if (vj_prof and vj_prof["spec_op"]) else []) + (
-        service_prof["spec_op"] if (service_prof and service_prof["spec_op"]) else []
-    )
-    spec_nonop = (vj_prof["spec_nonop"] if (vj_prof and vj_prof["spec_nonop"]) else []) + (
-        service_prof["spec_nonop"] if (service_prof and service_prof["spec_nonop"]) else []
-    )
+    so_op_work = (active_prof["so_op_work"] if active_prof else []) or (svc_prof["so_op_work"] if svc_prof else [])
+    so_op_hol = (active_prof["so_op_hol"] if active_prof else []) or (svc_prof["so_op_hol"] if svc_prof else [])
+    so_non_work = (active_prof["so_non_work"] if active_prof else []) or (svc_prof["so_non_work"] if svc_prof else [])
+    so_non_hol = (active_prof["so_non_hol"] if active_prof else []) or (svc_prof["so_non_hol"] if svc_prof else [])
 
-    bh_op = (vj_prof["bh_op"] if (vj_prof and vj_prof["bh_op"]) else set()) or (
-        service_prof["bh_op"] if service_prof else set()
-    )
-    bh_nonop = (vj_prof["bh_nonop"] if (vj_prof and vj_prof["bh_nonop"]) else set()) or (
-        service_prof["bh_nonop"] if service_prof else set()
-    )
-
-    mask = 0
-    for d, _py_wd, bit in date_objs:
-        if svc_start and d < svc_start:
+    out_mask = 0
+    for d, py_wd, bit in date_objs:
+        if op_start and d < op_start:
             continue
-        if svc_end and d > svc_end:
+        if op_end and d > op_end:
             continue
 
-        runs = False if holidays_only else bool(base_dow & bit)
+        runs = (dow_mask & bit) != 0
 
-        # Apply BankHolidayOperation
-        bh_tags = bank_hol_tags_by_date[d]
-        if bh_tags:
-            if bh_tags & bh_nonop:
+        # ServicedOrganisation checks (school term working days / holidays)
+        if runs and so_op_work:
+            defined_ranges = []
+            for org_id in so_op_work:
+                defined_ranges.extend(serviced_orgs.get(org_id, {}).get("working", []))
+            if defined_ranges and not date_in_ranges(d, defined_ranges):
                 runs = False
-            if bh_tags & bh_op:
+
+        if runs and so_op_hol:
+            defined_ranges = []
+            for org_id in so_op_hol:
+                defined_ranges.extend(serviced_orgs.get(org_id, {}).get("holidays", []))
+            if defined_ranges and not date_in_ranges(d, defined_ranges):
+                runs = False
+
+        if runs and so_non_work:
+            for org_id in so_non_work:
+                if date_in_ranges(d, serviced_orgs.get(org_id, {}).get("working", [])):
+                    runs = False
+                    break
+
+        if runs and so_non_hol:
+            for org_id in so_non_hol:
+                if date_in_ranges(d, serviced_orgs.get(org_id, {}).get("holidays", [])):
+                    runs = False
+                    break
+
+        # Bank holiday checks
+        iso = d.isoformat()
+        day_bh_tags = bh_tags_map.get(iso)
+        if day_bh_tags:
+            if bh_non_op and (bh_non_op & day_bh_tags):
+                runs = False
+            if bh_op and (bh_op & day_bh_tags):
                 runs = True
 
-        # Apply ServicedOrganisationDayType (school term/holiday calendars)
-        if so_src:
-            if runs and (so_src["so_op_work"] or so_src["so_op_hol"]):
-                matched_so = False
-                for org_code in so_src["so_op_work"]:
-                    org = serviced_orgs.get(org_code)
-                    if not org:
-                        # Unknown org ref: fail-open on weekdays
-                        matched_so = True
-                        break
-                    if org["work"]:
-                        if date_in_ranges(d, org["work"]) and not date_in_ranges(d, org["hol"]):
-                            matched_so = True
-                            break
-                    elif org["hol"]:
-                        if not date_in_ranges(d, org["hol"]):
-                            matched_so = True
-                            break
-                    else:
-                        matched_so = True
-                        break
-                if not matched_so:
-                    for org_code in so_src["so_op_hol"]:
-                        org = serviced_orgs.get(org_code)
-                        if org and org["hol"] and date_in_ranges(d, org["hol"]):
-                            matched_so = True
-                            break
-                runs = matched_so
-
-            if runs and so_src["so_nonop_work"]:
-                for org_code in so_src["so_nonop_work"]:
-                    org = serviced_orgs.get(org_code)
-                    if org and org["work"] and date_in_ranges(d, org["work"]):
-                        runs = False
-                        break
-
-            if runs and so_src["so_nonop_hol"]:
-                for org_code in so_src["so_nonop_hol"]:
-                    org = serviced_orgs.get(org_code)
-                    if org and org["hol"] and date_in_ranges(d, org["hol"]):
-                        runs = False
-                        break
-
-        # Apply SpecialDaysOperation (highest precedence)
-        if spec_op and date_in_ranges(d, spec_op):
-            runs = True
-        if spec_nonop and date_in_ranges(d, spec_nonop):
+        # Special days override everything
+        if special_non_op and date_in_ranges(d, special_non_op):
             runs = False
+        if special_op and date_in_ranges(d, special_op):
+            runs = True
 
         if runs:
-            mask |= bit
+            out_mask |= bit
 
-    return mask
+    return out_mask
 
 
-def auto_split_opposite_directions(patterns_data, stops_list):
+def split_undirected_patterns(pattern_map, stops_list):
     """
-    Many council TNDS files mark both morning and afternoon trips as 'outbound'.
-    If only one direction exists, detect patterns whose start->end is reversed
-    relative to the main anchor and split them cleanly into direction 1 so the
-    UI's Reverse (⇄) button works naturally.
+    When TNDS puts both outbound and inbound journeys under the same direction
+    (very common for school buses such as Vision Bus 925), split reverse-order
+    stop sequences cleanly into dir0 and dir1.
     """
-    seqs = list(patterns_data.keys())
-    if len(seqs) < 2:
-        return patterns_data, {}
+    if len(pattern_map) <= 1:
+        return pattern_map, {}
 
-    main_anchor = pick_corridor_anchor(seqs, patterns_data)
-    m_start = stops_list[main_anchor[0]]
-    m_end = stops_list[main_anchor[-1]]
-    corridor_len = haversine_km(m_start[3], m_start[4], m_end[3], m_end[4])
-    if corridor_len < 0.8:
-        return patterns_data, {}
+    items = sorted(pattern_map.items(), key=lambda x: (x[1]["runs"], len(x[0])), reverse=True)
+    ref_seq = items[0][0]
+    ref_start = stops_list[ref_seq[0]]
+    ref_end = stops_list[ref_seq[-1]]
+    ref_pos = {s: i for i, s in enumerate(ref_seq)}
 
     dir0 = {}
     dir1 = {}
-    main_set = set(main_anchor)
-
-    for seq, pdata in patterns_data.items():
-        if seq == main_anchor or match_subsequence(seq, main_anchor, main_set) is not None:
+    for seq, pdata in items:
+        if seq == ref_seq:
             dir0[seq] = pdata
             continue
-        p_start = stops_list[seq[0]]
-        p_end = stops_list[seq[-1]]
-        same_score = haversine_km(p_start[3], p_start[4], m_start[3], m_start[4]) + haversine_km(
-            p_end[3], p_end[4], m_end[3], m_end[4]
+
+        # Check relative ordering of shared stops first
+        shared_positions = [ref_pos[s] for s in seq if s in ref_pos]
+        if len(shared_positions) >= 2:
+            inc = sum(1 for i in range(len(shared_positions) - 1) if shared_positions[i + 1] > shared_positions[i])
+            dec = sum(1 for i in range(len(shared_positions) - 1) if shared_positions[i + 1] < shared_positions[i])
+            if dec > inc:
+                dir1[seq] = pdata
+                continue
+            elif inc > dec:
+                dir0[seq] = pdata
+                continue
+
+        # Fallback: compare start/end geographic proximity to ref_start/ref_end
+        st_s = stops_list[seq[0]]
+        st_e = stops_list[seq[-1]]
+        same_score = (
+            math.hypot(st_s[3] - ref_start[3], st_s[4] - ref_start[4])
+            + math.hypot(st_e[3] - ref_end[3], st_e[4] - ref_end[4])
         )
-        rev_score = haversine_km(p_start[3], p_start[4], m_end[3], m_end[4]) + haversine_km(
-            p_end[3], p_end[4], m_start[3], m_start[4]
+        rev_score = (
+            math.hypot(st_s[3] - ref_end[3], st_s[4] - ref_end[4])
+            + math.hypot(st_e[3] - ref_start[3], st_e[4] - ref_start[4])
         )
-        if rev_score + 0.5 < same_score:
+        if rev_score + 0.002 < same_score:
             dir1[seq] = pdata
         else:
             dir0[seq] = pdata
@@ -1113,472 +988,519 @@ def auto_split_opposite_directions(patterns_data, stops_list):
     return dir0, dir1
 
 
+def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
+    """
+    Zero-loss pre-screening before full XML DOM parsing:
+    Inspects ONLY the small header before <VehicleJourneys> (<StopPoints> + <LineName>).
+    Returns False ONLY when every line in the XML is already covered by BODS with the
+    exact same >=25% stop overlap threshold; otherwise returns True (fail-open).
+    """
+    m_vj = TXC_VJ_OPEN_RE.search(xml_bytes)
+    head = xml_bytes[: m_vj.start()] if m_vj else xml_bytes
+
+    raw_lines = TXC_LINE_RE.findall(head)
+    if not raw_lines:
+        return True
+
+    norm_lines = set()
+    for raw_ln in raw_lines:
+        k = normalize_line_key(raw_ln.decode("utf-8", "ignore"))
+        if k:
+            norm_lines.add(k)
+    if not norm_lines:
+        return True
+
+    # Fast path: if any line number does not exist in BODS at all, parse immediately
+    for norm_ln in norm_lines:
+        if norm_ln not in bods_line_stops:
+            return True
+
+    m_sp_open = TXC_STOPPOINTS_OPEN_RE.search(head)
+    if not m_sp_open:
+        return True
+    m_sp_close = TXC_STOPPOINTS_CLOSE_RE.search(head, m_sp_open.end())
+    if not m_sp_close:
+        return True
+
+    sp_block = head[m_sp_open.end() : m_sp_close.start()]
+    stop_ids = {
+        s.decode("utf-8", "ignore").strip()
+        for s in TXC_STOP_REF_RE.findall(sp_block)
+    }
+    stop_ids.discard("")
+    if len(stop_ids) < 2:
+        return True
+
+    threshold = max(2, int(len(stop_ids) * 0.25))
+    for norm_ln in norm_lines:
+        existing_stops = bods_line_stops.get(norm_ln)
+        if not existing_stops or len(stop_ids & existing_stops) < threshold:
+            return True
+
+    return False
+
+
+def ensure_stop_indexed(atco, local_name, local_ind, local_lat, local_lng, stops_list, stop_id_to_idx, naptan_stops):
+    existing = stop_id_to_idx.get(atco)
+    if existing is not None:
+        return existing
+
+    name = local_name
+    ind = local_ind
+    lat = local_lat
+    lng = local_lng
+
+    nap = naptan_stops.get(atco)
+    if nap is not None:
+        n_name, n_ind, n_lat, n_lng = nap
+        if not name:
+            name = n_name
+        if not ind:
+            ind = n_ind
+        if lat is None or lng is None:
+            lat, lng = n_lat, n_lng
+
+    if lat is None or lng is None:
+        return None
+
+    idx = len(stops_list)
+    stops_list.append((atco, name or atco, (ind or "")[:24], round(lat, 5), round(lng, 5)))
+    stop_id_to_idx[atco] = idx
+    return idx
+
+
 def parse_tnds_xml_bytes(
     xml_bytes,
     region_code,
     today,
     date_objs,
-    bank_hol_tags_by_date,
+    bank_hol_tags_by_region,
     bods_line_stops,
     stops_list,
     stop_id_to_idx,
     naptan_stops,
 ):
     """
-    Parse one TNDS TransXChange XML document.
-    Fast-skips services already covered by BODS (>=25% stop overlap for the same
-    line number), and returns extracted route clusters for missing services.
+    Parse a single TNDS TransXChange XML document and return route pattern bundles
+    for any lines not already covered by BODS.
     """
     try:
         root = ET.fromstring(xml_bytes)
     except Exception:
         return []
 
-    services_elem = find_child(root, "Services")
-    if services_elem is None:
-        return []
-
-    # 1. Inspect Services & Lines early so we can fast-skip expired or BODS-covered files
-    services = {}
-    all_file_lines = set()
-    horizon_end = today + datetime.timedelta(days=30)
-
-    for svc in find_children(services_elem, "Service"):
-        mode = child_text(svc, "Mode").lower()
-        if mode and mode not in ("bus", "coach"):
-            continue
-
-        op_period = find_child(svc, "OperatingPeriod")
-        svc_start = parse_iso_date(child_text(op_period, "StartDate"))
-        svc_end = parse_iso_date(child_text(op_period, "EndDate"))
-        if svc_end and svc_end < today:
-            continue
-        if svc_start and svc_start > horizon_end:
-            continue
-
-        svc_code = child_text(svc, "ServiceCode") or "SVC"
-        lines_elem = find_child(svc, "Lines")
-        line_map = {}
-        if lines_elem is not None:
-            for ln in find_children(lines_elem, "Line"):
-                lid = ln.attrib.get("id", "")
-                lname = child_text(ln, "LineName")
-                if lname:
-                    line_map[lid] = lname
-                    all_file_lines.add(normalize_line_key(lname))
-        if not line_map:
-            continue
-
-        services[svc_code] = {
-            "elem": svc,
-            "start": svc_start,
-            "end": svc_end,
-            "lines": line_map,
-            "op_ref": child_text(svc, "RegisteredOperatorRef"),
-            "profile": parse_operating_profile(find_child(svc, "OperatingProfile")),
-        }
-
-    if not services:
-        return []
-
-    # 2. Extract StopPoints in this file and perform fast BODS deduplication check
-    stop_points_elem = find_child(root, "StopPoints")
-    file_stops_meta = {}
-    file_stop_ids = set()
-
-    if stop_points_elem is not None:
-        for sp in stop_points_elem:
-            t = local_tag(sp.tag)
-            if t == "AnnotatedStopPointRef":
-                atco = child_text(sp, "StopPointRef")
+    # 1. Local StopPoints (names + inline coords if present)
+    local_stop_info = {}
+    sp_root = _find_child(root, "StopPoints")
+    if sp_root is not None:
+        for ch in sp_root:
+            tag = _local(ch.tag)
+            if tag == "AnnotatedStopPointRef":
+                atco = _child_text(ch, "StopPointRef")
                 if not atco:
                     continue
-                file_stop_ids.add(atco)
-                common = child_text(sp, "CommonName")
-                loc = child_text(sp, "LocalityName")
-                ind = child_text(sp, "Indicator")[:24]
-                if loc and common and loc.lower() not in common.lower():
-                    full_name = f"{loc}, {common}"
-                else:
-                    full_name = common or loc or atco
-                file_stops_meta[atco] = (full_name, ind, None, None)
-            elif t == "StopPoint":
-                atco = child_text(sp, "AtcoCode")
-                if not atco:
-                    continue
-                file_stop_ids.add(atco)
-                desc = find_child(sp, "Descriptor")
-                common = child_text(desc, "CommonName")
-                ind = child_text(desc, "Indicator")[:24]
-                lat, lng = None, None
-                place = find_child(sp, "Place")
-                loc_el = find_child(place, "Location")
+                common = _child_text(ch, "CommonName")
+                loc = _child_text(ch, "LocalityName")
+                ind = _child_text(ch, "Indicator")
+                name = f"{loc}, {common}" if (loc and common and loc.lower() not in common.lower()) else (common or loc)
+                lat = lng = None
+                loc_el = _find_child(ch, "Location")
                 if loc_el is not None:
                     try:
-                        lat_s = child_text(loc_el, "Latitude")
-                        lng_s = child_text(loc_el, "Longitude")
-                        if lat_s and lng_s:
-                            lat = round(float(lat_s), 5)
-                            lng = round(float(lng_s), 5)
+                        lat = float(_child_text(loc_el, "Latitude"))
+                        lng = float(_child_text(loc_el, "Longitude"))
                     except Exception:
-                        lat, lng = None, None
-                file_stops_meta[atco] = (common or atco, ind, lat, lng)
+                        lat = lng = None
+                local_stop_info[atco] = (name, ind, lat, lng)
+            elif tag == "StopPoint":
+                atco = _child_text(ch, "AtcoCode")
+                if not atco:
+                    continue
+                desc = _find_child(ch, "Descriptor")
+                common = _child_text(desc, "CommonName") if desc is not None else ""
+                ind = _child_text(desc, "Indicator") if desc is not None else ""
+                lat = lng = None
+                place = _find_child(ch, "Place")
+                loc_el = _find_child(place, "Location") if place is not None else None
+                if loc_el is not None:
+                    try:
+                        lat = float(_child_text(loc_el, "Latitude"))
+                        lng = float(_child_text(loc_el, "Longitude"))
+                    except Exception:
+                        lat = lng = None
+                local_stop_info[atco] = (common, ind, lat, lng)
 
-    if len(file_stop_ids) < 2:
-        return []
-
-    # Fast check: which lines in this file are MISSING from BODS?
-    missing_lines_norm = set()
-    for norm_ln in all_file_lines:
-        existing_stops = bods_line_stops.get(norm_ln)
-        if not existing_stops:
-            missing_lines_norm.add(norm_ln)
-        else:
-            overlap = len(file_stop_ids & existing_stops)
-            threshold = max(2, int(len(file_stop_ids) * 0.25))
-            if overlap < threshold:
-                missing_lines_norm.add(norm_ln)
-
-    if not missing_lines_norm:
-        return []
-
-    # 3. Operators
+    # 2. Operators
     operators = {}
-    ops_elem = find_child(root, "Operators")
-    if ops_elem is not None:
-        for op in find_children(ops_elem, "Operator"):
+    ops_root = _find_child(root, "Operators")
+    if ops_root is not None:
+        for op in ops_root:
             oid = op.attrib.get("id", "")
-            oname = (
-                child_text(op, "TradingName")
-                or child_text(op, "OperatorShortName")
-                or child_text(op, "OperatorNameOnLicence")
+            name = (
+                _child_text(op, "TradingName")
+                or _child_text(op, "OperatorShortName")
+                or _child_text(op, "OperatorNameOnLicence")
                 or "UK Bus"
             )
-            operators[oid] = oname
+            if oid:
+                operators[oid] = name
+            elif "default" not in operators:
+                operators["default"] = name
 
-    # 4. ServicedOrganisations (School term/holiday dates!)
+    # 3. ServicedOrganisations (school working days & holidays)
     serviced_orgs = {}
-    so_root = find_child(root, "ServicedOrganisations")
+    so_root = _find_child(root, "ServicedOrganisations")
     if so_root is not None:
-        for so in find_children(so_root, "ServicedOrganisation"):
-            code = child_text(so, "OrganisationCode")
-            if not code:
+        for org in _iter_children(so_root, "ServicedOrganisation"):
+            org_code = _child_text(org, "OrganisationCode")
+            if not org_code:
                 continue
-            work_ranges = parse_date_ranges(find_child(so, "WorkingDays"))
-            hol_ranges = parse_date_ranges(find_child(so, "Holidays"))
-            serviced_orgs[code] = {"work": work_ranges, "hol": hol_ranges}
+            working = parse_date_ranges(_find_child(org, "WorkingDays"))
+            holidays = parse_date_ranges(_find_child(org, "Holidays"))
+            serviced_orgs[org_code] = {"working": working, "holidays": holidays}
 
-    # 5. JourneyPatternSections -> TimingLinks
+    # 4. JourneyPatternSections -> timing links
     jps_map = {}
-    jps_root = find_child(root, "JourneyPatternSections")
-    if jps_root is None:
+    jps_root = _find_child(root, "JourneyPatternSections")
+    if jps_root is not None:
+        for sec in _iter_children(jps_root, "JourneyPatternSection"):
+            sec_id = sec.attrib.get("id", "")
+            if not sec_id:
+                continue
+            links = []
+            for tl in _iter_children(sec, "JourneyPatternTimingLink"):
+                tl_id = tl.attrib.get("id", "")
+                fr = _find_child(tl, "From")
+                to = _find_child(tl, "To")
+                from_ref = _child_text(fr, "StopPointRef")
+                to_ref = _child_text(to, "StopPointRef")
+                if not from_ref or not to_ref:
+                    continue
+                wait_from = parse_iso_duration_secs(_child_text(fr, "WaitTime"))
+                wait_to = parse_iso_duration_secs(_child_text(to, "WaitTime"))
+                run_s = parse_iso_duration_secs(_child_text(tl, "RunTime"))
+                links.append((tl_id, from_ref, to_ref, wait_from, run_s, wait_to))
+            if links:
+                jps_map[sec_id] = links
+
+    if not jps_map:
         return []
 
-    for jps in find_children(jps_root, "JourneyPatternSection"):
-        jps_id = jps.attrib.get("id", "")
-        links = []
-        for tl in find_children(jps, "JourneyPatternTimingLink"):
-            tl_id = tl.attrib.get("id", "")
-            fr = find_child(tl, "From")
-            to = find_child(tl, "To")
-            fr_stop = child_text(fr, "StopPointRef")
-            to_stop = child_text(to, "StopPointRef")
-            if not fr_stop or not to_stop:
-                continue
-            fr_wait = parse_iso_duration_secs(child_text(fr, "WaitTime"))
-            to_wait = parse_iso_duration_secs(child_text(to, "WaitTime"))
-            run_s = parse_iso_duration_secs(child_text(tl, "RunTime"))
-            links.append((tl_id, fr_stop, to_stop, fr_wait, to_wait, run_s))
-        if links:
-            jps_map[jps_id] = links
+    # 5. Services -> Lines + JourneyPatterns + OperatingPeriod + OperatingProfile
+    services = {}
+    jp_to_info = {}
+    svcs_root = _find_child(root, "Services")
+    if svcs_root is None:
+        return []
 
-    # 6. JourneyPatterns per Service
-    jp_map = {}  # jp_id -> (svc_code, d_id, headsign, links_list)
-    for svc_code, sdata in services.items():
-        std = find_child(sdata["elem"], "StandardService")
+    bh_bucket = "sc" if region_code == "S" else "ew"
+    bh_tags_map = bank_hol_tags_by_region.get(bh_bucket, {})
+
+    for svc in _iter_children(svcs_root, "Service"):
+        svc_code = _child_text(svc, "ServiceCode") or "svc"
+        mode = (_child_text(svc, "Mode") or "bus").lower()
+        if mode and mode not in ("bus", "coach", ""):
+            continue
+
+        op_period = _find_child(svc, "OperatingPeriod")
+        op_start = parse_iso_date(_child_text(op_period, "StartDate")) if op_period is not None else None
+        op_end = parse_iso_date(_child_text(op_period, "EndDate")) if op_period is not None else None
+        # Skip clearly expired historical services (ended more than 14 days ago)
+        if op_end and op_end < (today - datetime.timedelta(days=14)):
+            continue
+        # Skip far-future services starting more than 14 days from now
+        if op_start and op_start > (today + datetime.timedelta(days=14)):
+            continue
+
+        op_ref = _child_text(svc, "RegisteredOperatorRef")
+        op_name = operators.get(op_ref) or operators.get("default") or "UK Bus"
+        svc_prof = parse_txc_operating_profile(_find_child(svc, "OperatingProfile"))
+
+        lines_map = {}
+        lines_el = _find_child(svc, "Lines")
+        if lines_el is not None:
+            for ln in _iter_children(lines_el, "Line"):
+                lid = ln.attrib.get("id", "")
+                lname = _child_text(ln, "LineName")
+                if lname:
+                    lines_map[lid or lname] = lname
+
+        if not lines_map:
+            continue
+
+        std = _find_child(svc, "StandardService")
         if std is None:
             continue
-        svc_origin = child_text(std, "Origin")
-        svc_dest = child_text(std, "Destination")
+        svc_dest = _child_text(std, "Destination")
 
-        for jp in find_children(std, "JourneyPattern"):
+        services[svc_code] = {
+            "service_code": svc_code,
+            "operator": op_name,
+            "op_start": op_start,
+            "op_end": op_end,
+            "svc_prof": svc_prof,
+            "lines": lines_map,
+            "dest": svc_dest,
+        }
+
+        for jp in _iter_children(std, "JourneyPattern"):
             jp_id = jp.attrib.get("id", "")
             if not jp_id:
                 continue
-            dir_str = child_text(jp, "Direction").lower()
-            d_id = 1 if dir_str in ("inbound", "anticlockwise") else 0
-            dest_disp = child_text(jp, "DestinationDisplay") or (
-                svc_origin if d_id == 1 and svc_origin else svc_dest
-            )
+            dir_raw = (_child_text(jp, "Direction") or "").lower()
+            if dir_raw in ("inbound", "anticlockwise"):
+                d_id = 1
+            elif dir_raw in ("outbound", "clockwise"):
+                d_id = 0
+            else:
+                d_id = None
+            dest_disp = _child_text(jp, "DestinationDisplay") or svc_dest
             sec_refs = [
-                (ch.text or "").strip()
-                for ch in find_children(jp, "JourneyPatternSectionRefs")
-                if ch.text and ch.text.strip()
+                (el.text or "").strip()
+                for el in _iter_children(jp, "JourneyPatternSectionRefs")
+                if (el.text or "").strip()
             ]
-            combined_links = []
-            for sref in sec_refs:
-                combined_links.extend(jps_map.get(sref, []))
-            if combined_links:
-                jp_map[jp_id] = (svc_code, d_id, dest_disp, combined_links)
+            if sec_refs:
+                jp_to_info[jp_id] = {
+                    "service_code": svc_code,
+                    "dir_id": d_id,
+                    "headsign": dest_disp,
+                    "sec_refs": sec_refs,
+                }
 
-    if not jp_map:
+    if not services or not jp_to_info:
         return []
 
-    # 7. VehicleJourneys (2-pass resolution for VehicleJourneyRef inheritance)
-    vj_root = find_child(root, "VehicleJourneys")
+    # 6. VehicleJourneys
+    vj_root = _find_child(root, "VehicleJourneys")
     if vj_root is None:
         return []
 
-    raw_vjs = []
-    vj_by_code = {}
-    for vj in find_children(vj_root, "VehicleJourney"):
-        vcode = child_text(vj, "VehicleJourneyCode")
-        jp_ref = child_text(vj, "JourneyPatternRef")
-        vj_ref = child_text(vj, "VehicleJourneyRef")
-        line_ref = child_text(vj, "LineRef")
-        svc_ref = child_text(vj, "ServiceRef")
-        dep_str = child_text(vj, "DepartureTime")
-        if not dep_str:
-            continue
-        entry = {
-            "elem": vj,
-            "code": vcode,
-            "jp_ref": jp_ref,
-            "vj_ref": vj_ref,
-            "line_ref": line_ref,
-            "svc_ref": svc_ref,
-            "dep_str": dep_str,
-        }
-        raw_vjs.append(entry)
-        if vcode:
-            vj_by_code[vcode] = entry
+    # First collect all journeys grouped by (service_code, line_name)
+    # Handle VehicleJourneyRef inheritance (some VJs reference another VJ's JourneyPatternRef)
+    vj_jp_lookup = {}
+    vj_list = list(_iter_children(vj_root, "VehicleJourney"))
+    for vj in vj_list:
+        vj_code = _child_text(vj, "VehicleJourneyCode")
+        jpr = _child_text(vj, "JourneyPatternRef")
+        if vj_code and jpr:
+            vj_jp_lookup[vj_code] = jpr
 
-    def resolve_stop_idx(atco):
-        s_idx = stop_id_to_idx.get(atco)
-        if s_idx is not None:
-            return s_idx
-        nap = naptan_stops.get(atco)
-        meta = file_stops_meta.get(atco)
-        if nap is not None:
-            name, ind, lat, lng = nap
-            if meta:
-                if not ind and meta[1]:
-                    ind = meta[1]
-            s_idx = len(stops_list)
-            stop_id_to_idx[atco] = s_idx
-            stops_list.append((atco, name, ind, lat, lng))
-            return s_idx
-        if meta and meta[2] is not None and meta[3] is not None:
-            s_idx = len(stops_list)
-            stop_id_to_idx[atco] = s_idx
-            stops_list.append((atco, meta[0], meta[1], meta[2], meta[3]))
-            return s_idx
-        return None
+    grouped = {}  # (svc_code, line_name) -> {raw_dir_id: {seq_tuple: {"headsign": ..., "trips": [], "runs": 0}}}
+    grouped_stop_atcos = defaultdict(set)
 
-    # Group extracted trips by (svc_code, line_name) -> d_id -> pat_seq
-    grouped_routes = defaultdict(lambda: {"op": "UK Bus", "dirs": defaultdict(dict)})
-
-    for entry in raw_vjs:
-        jp_ref = entry["jp_ref"]
-        line_ref = entry["line_ref"]
-        svc_ref = entry["svc_ref"]
-
-        cur = entry
-        depth = 0
-        while not jp_ref and cur.get("vj_ref") and depth < 6:
-            parent = vj_by_code.get(cur["vj_ref"])
-            if not parent:
-                break
-            jp_ref = parent.get("jp_ref", "")
-            if not line_ref:
-                line_ref = parent.get("line_ref", "")
-            if not svc_ref:
-                svc_ref = parent.get("svc_ref", "")
-            cur = parent
-            depth += 1
-
-        jp_info = jp_map.get(jp_ref)
-        if not jp_info:
-            continue
-        jp_svc_code, d_id, jp_headsign, links = jp_info
-        svc_code = svc_ref or jp_svc_code
-        sdata = services.get(svc_code)
-        if not sdata:
+    for vj in vj_list:
+        svc_code = _child_text(vj, "ServiceRef")
+        svc = services.get(svc_code)
+        if not svc:
             continue
 
-        line_name = sdata["lines"].get(line_ref)
+        line_ref = _child_text(vj, "LineRef")
+        line_name = svc["lines"].get(line_ref)
         if not line_name:
-            if len(sdata["lines"]) == 1:
-                line_name = next(iter(sdata["lines"].values()))
+            if len(svc["lines"]) == 1:
+                line_name = next(iter(svc["lines"].values()))
             else:
                 continue
 
-        if normalize_line_key(line_name) not in missing_lines_norm:
+        jp_ref = _child_text(vj, "JourneyPatternRef")
+        if not jp_ref:
+            vj_ref = _child_text(vj, "VehicleJourneyRef")
+            jp_ref = vj_jp_lookup.get(vj_ref, "")
+        jp = jp_to_info.get(jp_ref)
+        if not jp:
             continue
 
-        vj_el = entry["elem"]
-        base_dep_secs = parse_time_to_secs(entry["dep_str"])
-        if base_dep_secs is None:
+        dep_m = parse_time_to_mins(_child_text(vj, "DepartureTime"))
+        if dep_m is None:
             continue
 
-        day_shift_str = child_text(vj_el, "DepartureDayShift")
-        if day_shift_str:
-            try:
-                base_dep_secs += int(day_shift_str) * 86400
-            except Exception:
-                pass
+        # Parse optional VehicleJourneyTimingLink overrides
+        vj_run_override = {}
+        for vjtl in _iter_children(vj, "VehicleJourneyTimingLink"):
+            jptl_ref = _child_text(vjtl, "JourneyPatternTimingLinkRef")
+            if jptl_ref:
+                rt = _child_text(vjtl, "RunTime")
+                if rt:
+                    vj_run_override[jptl_ref] = parse_iso_duration_secs(rt)
 
-        # Expand frequency-based journeys if present
-        dep_times_secs = [base_dep_secs]
-        freq_el = find_child(vj_el, "Frequency")
-        if freq_el is not None:
-            end_s = parse_time_to_secs(child_text(freq_el, "EndTime"))
-            interval_el = find_child(freq_el, "Interval")
-            step_s = parse_iso_duration_secs(
-                child_text(interval_el, "ScheduledFrequency") or child_text(freq_el, "ScheduledFrequency")
-            )
-            if end_s is not None and step_s >= 60 and end_s > base_dep_secs:
-                t_cur = base_dep_secs + step_s
-                while t_cur <= end_s and len(dep_times_secs) < 120:
-                    dep_times_secs.append(t_cur)
-                    t_cur += step_s
-
-        # Optional per-link runtime/waittime overrides on this VehicleJourney
-        tl_overrides = {}
-        for vjtl in find_children(vj_el, "VehicleJourneyTimingLink"):
-            ref_id = child_text(vjtl, "JourneyPatternTimingLinkRef")
-            if not ref_id:
+        # Build sequence of stops + cumulative timing offsets (in seconds)
+        raw_stops = []
+        cum_secs = []
+        cur_sec = 0
+        for s_ref in jp["sec_refs"]:
+            links = jps_map.get(s_ref)
+            if not links:
                 continue
-            ov_fr = find_child(vjtl, "From")
-            ov_to = find_child(vjtl, "To")
-            tl_overrides[ref_id] = (
-                parse_iso_duration_secs(child_text(ov_fr, "WaitTime")) if ov_fr is not None else None,
-                parse_iso_duration_secs(child_text(ov_to, "WaitTime")) if ov_to is not None else None,
-                parse_iso_duration_secs(child_text(vjtl, "RunTime")) if find_child(vjtl, "RunTime") is not None else None,
-            )
+            for tl_id, fr_ref, to_ref, wait_from, run_s, wait_to in links:
+                if not raw_stops:
+                    raw_stops.append(fr_ref)
+                    cum_secs.append(cur_sec)
+                elif raw_stops[-1] != fr_ref:
+                    raw_stops.append(fr_ref)
+                    cum_secs.append(cur_sec)
+                cur_sec += wait_from
+                cur_sec += vj_run_override.get(tl_id, run_s)
+                raw_stops.append(to_ref)
+                cum_secs.append(cur_sec)
+                cur_sec += wait_to
 
-        # Build relative stop sequence + relative elapsed seconds
-        rel_stops = []
-        rel_secs = []
-        elapsed = 0
-        for i_link, (tl_id, fr_stop, to_stop, fr_wait, to_wait, run_s) in enumerate(links):
-            ov = tl_overrides.get(tl_id)
-            if ov:
-                if ov[0] is not None:
-                    fr_wait = ov[0]
-                if ov[1] is not None:
-                    to_wait = ov[1]
-                if ov[2] is not None:
-                    run_s = ov[2]
-
-            if i_link == 0:
-                s0 = resolve_stop_idx(fr_stop)
-                if s0 is not None:
-                    rel_stops.append(s0)
-                    rel_secs.append(elapsed)
-                elapsed += fr_wait
-            else:
-                if fr_wait > 0:
-                    # Wait time on `From` of next link (avoid double-counting if prev `To` already waited)
-                    prev_to_wait = links[i_link - 1][4]
-                    if fr_wait > prev_to_wait:
-                        elapsed += fr_wait - prev_to_wait
-                        if rel_secs:
-                            rel_secs[-1] = elapsed
-
-            elapsed += run_s
-            s_to = resolve_stop_idx(to_stop)
-            if s_to is not None:
-                if not rel_stops or rel_stops[-1] != s_to:
-                    rel_stops.append(s_to)
-                    rel_secs.append(elapsed + to_wait)
-            elapsed += to_wait
-
-        if len(rel_stops) < 2:
+        if len(raw_stops) < 2:
             continue
 
-        vj_prof = parse_operating_profile(find_child(vj_el, "OperatingProfile"))
+        # Resolve ATCO codes to indexed stops with coordinates
+        seq_indices = []
+        valid_offsets_min = []
+        for idx_s, atco in enumerate(raw_stops):
+            l_name, l_ind, l_lat, l_lng = local_stop_info.get(atco, ("", "", None, None))
+            s_idx = ensure_stop_indexed(
+                atco, l_name, l_ind, l_lat, l_lng, stops_list, stop_id_to_idx, naptan_stops
+            )
+            if s_idx is not None:
+                if not seq_indices or seq_indices[-1] != s_idx:
+                    seq_indices.append(s_idx)
+                    valid_offsets_min.append(int(round(cum_secs[idx_s] / 60.0)))
+
+        if len(seq_indices) < 2:
+            continue
+
+        vj_prof = parse_txc_operating_profile(_find_child(vj, "OperatingProfile"))
         mask = evaluate_txc_7day_mask(
-            sdata["profile"],
+            svc["svc_prof"],
             vj_prof,
-            sdata["start"],
-            sdata["end"],
+            svc["op_start"],
+            svc["op_end"],
             serviced_orgs,
             date_objs,
-            bank_hol_tags_by_date,
+            bh_tags_map,
         )
 
-        vj_headsign = child_text(vj_el, "DestinationDisplay") or jp_headsign
-        op_name = operators.get(sdata["op_ref"], "UK Bus")
-        route_key = (svc_code, line_name)
-        g_entry = grouped_routes[route_key]
-        g_entry["op"] = op_name
+        # Support <Frequency> repeating journeys
+        dep_starts = [dep_m]
+        freq_el = _find_child(vj, "Frequency")
+        if freq_el is not None:
+            end_m = parse_time_to_mins(_child_text(freq_el, "EndTime"))
+            int_el = _find_child(freq_el, "Interval")
+            sched_f = _child_text(int_el, "ScheduledFrequency") if int_el is not None else ""
+            step_min = int(round(parse_iso_duration_secs(sched_f) / 60.0)) if sched_f else 0
+            if end_m is not None and step_min >= 2:
+                cur_dep = dep_m + step_min
+                while cur_dep <= end_m and len(dep_starts) < 120:
+                    dep_starts.append(cur_dep)
+                    cur_dep += step_min
 
-        pat_seq = tuple(rel_stops)
-        rd_map = g_entry["dirs"][d_id]
-        p_entry = rd_map.get(pat_seq)
-        if p_entry is None:
-            p_entry = {"weight": 0, "trips": [], "headsigns": defaultdict(int)}
-            rd_map[pat_seq] = p_entry
+        seq_tuple = tuple(seq_indices)
+        g_key = (svc_code, line_name)
+        if g_key not in grouped:
+            grouped[g_key] = {
+                "svc_code": svc_code,
+                "number": line_name,
+                "operator": svc["operator"],
+                "by_dir": defaultdict(dict),
+            }
 
-        w = mask.bit_count() if mask else 0
-        for dep_s in dep_times_secs:
-            dep_arr = array("H")
-            valid_trip = True
-            for r_s in rel_secs:
-                dm = (dep_s + r_s) // 60
-                if dm < 0 or dm >= DEP_NONE:
-                    valid_trip = False
-                    break
-                dep_arr.append(dm)
-            if not valid_trip:
-                continue
-            # If inactive this week (e.g. school holiday), keep max 1 fallback trip per pattern
-            if mask == 0 and p_entry["trips"]:
-                continue
-            p_entry["weight"] += w
-            p_entry["trips"].append((mask, dep_arr))
-            if vj_headsign:
-                p_entry["headsigns"][vj_headsign] += max(1, w)
+        d_bucket = jp["dir_id"] if jp["dir_id"] is not None else -1
+        headsign = _child_text(vj, "DestinationDisplay") or jp["headsign"]
+        pmap = grouped[g_key]["by_dir"][d_bucket]
+        if seq_tuple not in pmap:
+            pmap[seq_tuple] = {"headsign": headsign, "trips": [], "runs": 0}
+        elif not pmap[seq_tuple]["headsign"] and headsign:
+            pmap[seq_tuple]["headsign"] = headsign
 
-    # Final per-route BODS overlap verification (using exact resolved route stops)
-    results = []
-    for (svc_code, line_name), g_entry in grouped_routes.items():
-        dirs_map = g_entry["dirs"]
-        if not dirs_map:
+        days_cnt = count_mask_days(mask)
+        for ds in dep_starts:
+            times_list = [min(DEP_NONE - 1, ds + off) for off in valid_offsets_min]
+            pmap[seq_tuple]["trips"].append((times_list, mask))
+            pmap[seq_tuple]["runs"] += days_cnt
+
+        for s_idx in seq_indices:
+            grouped_stop_atcos[g_key].add(stops_list[s_idx][0])
+
+    # 7. Deduplicate against BODS and split undirected patterns if needed
+    extracted = []
+    for g_key, info in grouped.items():
+        norm_ln = normalize_line_key(info["number"])
+        stop_atcos = grouped_stop_atcos[g_key]
+        if len(stop_atcos) < 2:
             continue
 
-        route_stop_ids = set()
-        for d_id, pmap in dirs_map.items():
-            for seq in pmap.keys():
-                for s_idx in seq:
-                    route_stop_ids.add(stops_list[s_idx][0])
-
-        norm_ln = normalize_line_key(line_name)
         existing_stops = bods_line_stops.get(norm_ln)
         if existing_stops:
-            overlap = len(route_stop_ids & existing_stops)
-            if overlap >= max(2, int(len(route_stop_ids) * 0.25)):
+            threshold = max(2, int(len(stop_atcos) * 0.25))
+            if len(stop_atcos & existing_stops) >= threshold:
                 continue
 
-        # Auto-split opposite-direction school/council services both tagged outbound
-        if len(dirs_map) == 1 and 0 in dirs_map:
-            d0, d1 = auto_split_opposite_directions(dirs_map[0], stops_list)
-            dirs_map = {0: d0}
+        by_dir = info["by_dir"]
+        dirs_map = {}
+
+        if 0 in by_dir and 1 in by_dir:
+            dirs_map[0] = by_dir[0]
+            dirs_map[1] = by_dir[1]
+            if -1 in by_dir:
+                for seq_t, pd in by_dir[-1].items():
+                    dirs_map[0].setdefault(seq_t, pd)
+        else:
+            # Combine all patterns and check if reverse direction is embedded
+            combined = {}
+            for d_k in sorted(by_dir.keys()):
+                for seq_t, pd in by_dir[d_k].items():
+                    if seq_t not in combined:
+                        combined[seq_t] = pd
+                    else:
+                        combined[seq_t]["trips"].extend(pd["trips"])
+                        combined[seq_t]["runs"] += pd["runs"]
+            d0, d1 = split_undirected_patterns(combined, stops_list)
+            if d0:
+                dirs_map[0] = d0
             if d1:
                 dirs_map[1] = d1
 
-        results.append({
-            "raw_id": f"{region_code}-{svc_code}-{line_name}",
-            "number": line_name,
-            "operator": g_entry["op"],
-            "dirs_map": dirs_map,
-        })
+        if dirs_map:
+            extracted.append({
+                "raw_id": f"{region_code}_{info['svc_code']}_{info['number']}",
+                "number": info["number"],
+                "operator": info["operator"],
+                "dirs_map": dirs_map,
+            })
 
-    return results
+    return extracted
 
 
-def merge_tnds_routes(
+def connect_tnds_ftp():
+    ftp = ftplib.FTP()
+    ftp.connect(TNDS_HOST, 21, timeout=60)
+    ftp.login(TNDS_USER, TNDS_PASS)
+    ftp.set_pasv(True)
+    return ftp
+
+
+def find_tnds_region_files(ftp):
+    """
+    Locate regional zip files (NW.zip, S.zip, W.zip, etc.) on TNDS FTP,
+    checking both root '/' and standard version subdirectories (e.g. TNDSV2.5).
+    """
+    found = {}
+    search_dirs = ["", "TNDSV2.5", "TXC2.5", "TNDS", "TXC2.1"]
+    target_set = {f"{c}.ZIP": c for c in TNDS_REGION_CODES}
+
+    for sdir in search_dirs:
+        try:
+            entries = ftp.nlst(sdir) if sdir else ftp.nlst()
+        except Exception:
+            continue
+        for entry in entries:
+            base = entry.rstrip("/").rsplit("/", 1)[-1].upper()
+            if base in target_set:
+                code = target_set[base]
+                if code not in found:
+                    found[code] = entry
+        if len(found) >= 5:
+            break
+
+    return found
+
+
+def merge_tnds_backfill(
     today,
     today_str,
     date_objs,
@@ -1589,35 +1511,33 @@ def merge_tnds_routes(
     route_summaries,
     prefix_index_records,
 ):
-    """Download TNDS regional zips over FTP and merge all routes missing from BODS."""
     if not TNDS_USER or not TNDS_PASS:
-        print("TNDS_USER / TNDS_PASS not configured; skipping TNDS merge.")
+        print("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
         return 0, 0
 
+    bank_hol_tags_by_region = fetch_uk_bank_holidays(date_objs)
     naptan_stops = download_naptan_stops()
-
-    try:
-        print(f"Connecting to TNDS FTP ({TNDS_HOST}) ...")
-        ftp = connect_tnds_ftp()
-        zip_targets = discover_tnds_zip_files(ftp)
-        print(f"Discovered {len(zip_targets)} TNDS regional archive(s): {[r for r, _ in zip_targets]}")
-    except Exception as exc:
-        print(f"Warning: TNDS FTP connection failed ({exc}); continuing with BODS routes only.")
-        del naptan_stops
-        return 0, 0
 
     tnds_written = 0
     tnds_variants = 0
 
-    for region_code, remote_path in zip_targets:
-        local_zip = Path(f"tnds_{region_code}.zip")
-        is_scotland = region_code == "S"
-        bank_hol_tags_by_date = {
-            d: get_uk_bank_holiday_tags(d, is_scotland=is_scotland)
-            for d, _, _ in date_objs
-        }
+    try:
+        print(f"Connecting to TNDS FTP ({TNDS_HOST}) ...")
+        ftp = connect_tnds_ftp()
+        region_files = find_tnds_region_files(ftp)
+        print(f"Found {len(region_files)} TNDS regional archives: {sorted(region_files.keys())}")
+    except Exception as exc:
+        print(f"Warning: Could not connect to TNDS FTP ({exc}); continuing with BODS only.")
+        return 0, 0
 
+    for region_code in TNDS_REGION_CODES:
+        remote_path = region_files.get(region_code)
+        if not remote_path:
+            continue
+
+        local_zip = Path(f"tnds_{region_code}.zip")
         downloaded = False
+        t_dl = time.monotonic()
         for attempt in range(2):
             try:
                 if attempt > 0:
@@ -1638,21 +1558,32 @@ def merge_tnds_routes(
             local_zip.unlink(missing_ok=True)
             continue
 
+        zip_mb = local_zip.stat().st_size / (1024 * 1024)
+        print(f"TNDS {region_code}: downloaded {zip_mb:.1f} MB in {time.monotonic() - t_dl:.1f}s")
+
         reg_routes = 0
+        skipped_fast = 0
+        parsed_xml = 0
+        t_reg = time.monotonic()
         try:
             with zipfile.ZipFile(local_zip, "r") as zf:
                 xml_names = [n for n in zf.namelist() if n.lower().endswith(".xml")]
-                for xname in xml_names:
+                total_xml = len(xml_names)
+                for idx_x, xname in enumerate(xml_names, 1):
                     try:
                         xml_bytes = zf.read(xname)
                     except Exception:
                         continue
+                    if not fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
+                        skipped_fast += 1
+                        continue
+                    parsed_xml += 1
                     extracted = parse_tnds_xml_bytes(
                         xml_bytes,
                         region_code,
                         today,
                         date_objs,
-                        bank_hol_tags_by_date,
+                        bank_hol_tags_by_region,
                         bods_line_stops,
                         stops_list,
                         stop_id_to_idx,
@@ -1688,112 +1619,154 @@ def merge_tnds_routes(
                             tnds_written += 1
                             tnds_variants += len(var_dirs)
                             reg_routes += 1
+                    if idx_x % 1500 == 0:
+                        print(
+                            f"  TNDS {region_code}: {idx_x}/{total_xml} XMLs "
+                            f"(fast-skipped {skipped_fast}, parsed {parsed_xml}, +{reg_routes} routes)"
+                        )
         except Exception as exc:
             print(f"Warning: Failed reading TNDS {region_code} archive: {exc}")
         finally:
             local_zip.unlink(missing_ok=True)
             gc.collect()
 
-        print(f"TNDS {region_code}: merged +{reg_routes} missing routes")
+        print(
+            f"TNDS {region_code}: {skipped_fast + parsed_xml} XMLs "
+            f"(fast-skipped {skipped_fast}, parsed {parsed_xml}) -> "
+            f"merged +{reg_routes} missing routes ({time.monotonic() - t_reg:.1f}s)"
+        )
 
     try:
         ftp.quit()
     except Exception:
         pass
+
     del naptan_stops
     gc.collect()
-
     return tnds_written, tnds_variants
 
 
 # ==============================================================================
-# MAIN PIPELINE
+# MAIN PIPELINE: BODS GTFS -> TNDS BACKFILL -> STATIC JSON OUTPUTS
 # ==============================================================================
+
 def main():
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+
+    t_all = time.monotonic()
     ROUTES_DIR.mkdir(parents=True, exist_ok=True)
 
     today, today_str, date_to_bit, date_list, date_objs, iso_dates_by_dow = get_next_7_uk_dates()
     print(f"Building 7-day UK schedule starting {today_str} ({iso_dates_by_dow})")
 
     zip_path = Path("bods_gtfs.zip")
+    t_bods_dl = time.monotonic()
     print(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.0"})
+    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.1"})
     with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
         while True:
             chunk = resp.read(1024 * 1024)
             if not chunk:
                 break
             f.write(chunk)
-    print(f"Downloaded {zip_path.stat().st_size / (1024 * 1024):.1f} MB")
+    print(
+        f"Downloaded {zip_path.stat().st_size / (1024 * 1024):.1f} MB "
+        f"in {time.monotonic() - t_bods_dl:.1f}s"
+    )
+
+    stops_list = []       # idx -> (stop_id, name, ind, lat, lng)
+    stop_id_to_idx = {}   # stop_id -> idx
+    routes_meta = {}
+    trips_keep = {}
+    trip_packed_stops = defaultdict(lambda: array("Q"))
 
     with zipfile.ZipFile(zip_path, "r") as zf:
-        zf_names = set(zf.namelist())
+        znames = set(zf.namelist())
 
         # 1. Agencies
         agencies = {}
-        if "agency.txt" in zf_names:
+        if "agency.txt" in znames:
             with zf.open("agency.txt") as f:
                 for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
                     agencies[row["agency_id"]] = (row.get("agency_name") or "UK Bus").strip()
 
-        # 2. 7-Day Service Calendar Bitmasks (calendar.txt + calendar_dates.txt exceptions)
-        service_masks = defaultdict(int)
-        if "calendar.txt" in zf_names:
+        # 2. Stops (compact tuple list + integer index)
+        with zf.open("stops.txt") as f:
+            reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+            header = next(reader, [])
+            col_map = {h.strip(): i for i, h in enumerate(header)}
+            i_sid = col_map.get("stop_id", -1)
+            i_name = col_map.get("stop_name", -1)
+            i_lat = col_map.get("stop_lat", -1)
+            i_lng = col_map.get("stop_lon", -1)
+            i_plat = col_map.get("platform_code", -1)
+            i_code = col_map.get("stop_code", -1)
+
+            if i_sid >= 0 and i_lat >= 0 and i_lng >= 0:
+                max_req = max(i_sid, i_lat, i_lng)
+                for row in reader:
+                    rlen = len(row)
+                    if rlen <= max_req:
+                        continue
+                    try:
+                        lat = round(float(row[i_lat]), 5)
+                        lng = round(float(row[i_lng]), 5)
+                    except Exception:
+                        continue
+                    sid = row[i_sid].strip()
+                    if not sid:
+                        continue
+                    name = row[i_name].strip() if (i_name >= 0 and rlen > i_name) else sid
+                    ind = ""
+                    if i_plat >= 0 and rlen > i_plat and row[i_plat].strip():
+                        ind = row[i_plat].strip()
+                    elif i_code >= 0 and rlen > i_code and row[i_code].strip():
+                        ind = row[i_code].strip()
+                    idx = len(stops_list)
+                    stops_list.append((sid, name, ind[:24], lat, lng))
+                    stop_id_to_idx[sid] = idx
+        print(f"Loaded {len(stops_list):,} BODS stops")
+
+        # 3. 7-day active service bitmasks from calendar.txt + calendar_dates.txt
+        active_services = defaultdict(int)
+        dow_cols = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+        if "calendar.txt" in znames:
             with zf.open("calendar.txt") as f:
                 for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
-                    sid = row.get("service_id")
-                    start_d = (row.get("start_date") or "").strip()
-                    end_d = (row.get("end_date") or "").strip()
-                    if not sid or not start_d or not end_d:
+                    svc_id = row.get("service_id", "")
+                    s_date = (row.get("start_date") or "").strip()
+                    e_date = (row.get("end_date") or "").strip()
+                    if not svc_id or not s_date or not e_date:
                         continue
                     mask = 0
                     for d_str, py_wd, bit in date_list:
-                        if start_d <= d_str <= end_d and row.get(DOW_COLS[py_wd]) == "1":
+                        if s_date <= d_str <= e_date and row.get(dow_cols[py_wd]) == "1":
                             mask |= bit
                     if mask:
-                        service_masks[sid] |= mask
+                        active_services[svc_id] |= mask
 
-        if "calendar_dates.txt" in zf_names:
+        if "calendar_dates.txt" in znames:
             with zf.open("calendar_dates.txt") as f:
                 for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
                     d_str = (row.get("date") or "").strip()
                     bit = date_to_bit.get(d_str)
-                    if bit is None:
+                    if not bit:
                         continue
-                    sid = row.get("service_id")
-                    if not sid:
-                        continue
-                    exc = (row.get("exception_type") or "").strip()
-                    if exc == "1":
-                        service_masks[sid] |= bit
-                    elif exc == "2":
-                        service_masks[sid] &= ~bit
+                    svc_id = row.get("service_id", "")
+                    exc_type = (row.get("exception_type") or "").strip()
+                    if exc_type == "1":
+                        active_services[svc_id] |= bit
+                    elif exc_type == "2":
+                        if svc_id in active_services:
+                            active_services[svc_id] &= ~bit
 
-        active_services = {sid: m for sid, m in service_masks.items() if m}
-        del service_masks
-        print(f"Resolved {len(active_services)} active BODS services for next 7 days")
-
-        # 3. Stops (kept alive for TNDS stop reuse as well)
-        stops_list = []
-        stop_id_to_idx = {}
-        with zf.open("stops.txt") as f:
-            for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
-                try:
-                    lat = round(float(row["stop_lat"]), 5)
-                    lng = round(float(row["stop_lon"]), 5)
-                except Exception:
-                    continue
-                sid = row.get("stop_id")
-                if not sid or sid in stop_id_to_idx:
-                    continue
-                name = (row.get("stop_name") or "").strip()
-                ind = (row.get("platform_code") or row.get("stop_code") or "").strip()[:24]
-                stop_id_to_idx[sid] = len(stops_list)
-                stops_list.append((sid, name, ind, lat, lng))
-        print(f"Loaded {len(stops_list)} BODS stops")
+        active_services = {k: v for k, v in active_services.items() if v}
+        print(f"Computed 7-day masks for {len(active_services):,} active BODS service calendars")
 
         # 4. Routes
-        routes_meta = {}
         with zf.open("routes.txt") as f:
             for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
                 num = (row.get("route_short_name") or "").strip()
@@ -1804,31 +1777,45 @@ def main():
                     "number": num,
                     "operator": agencies.get(row.get("agency_id", ""), "UK Bus"),
                 }
-        print(f"Loaded {len(routes_meta)} raw BODS routes")
+        print(f"Loaded {len(routes_meta):,} raw BODS routes")
 
-        # 5. Trips
+        # 5. Trips (fast csv.reader column-index mode)
         raw_trips = []
         active_rd_present = set()
 
         with zf.open("trips.txt") as f:
-            for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
-                rid = row.get("route_id")
-                if rid not in routes_meta:
-                    continue
-                tid = row.get("trip_id")
-                if not tid:
-                    continue
-                d_id = 1 if str(row.get("direction_id", "0")).strip() == "1" else 0
-                mask = active_services.get(row.get("service_id", ""), 0)
-                headsign = (row.get("trip_headsign") or "").strip()
-                if mask:
-                    active_rd_present.add((rid, d_id))
-                    raw_trips.append((tid, rid, d_id, mask, headsign))
-                else:
-                    raw_trips.append((tid, rid, d_id, 0, headsign))
+            reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+            header = next(reader, [])
+            col_map = {h.strip(): i for i, h in enumerate(header)}
+            i_rid = col_map.get("route_id", -1)
+            i_tid = col_map.get("trip_id", -1)
+            i_svc = col_map.get("service_id", -1)
+            i_dir = col_map.get("direction_id", -1)
+            i_hs = col_map.get("trip_headsign", -1)
+
+            if i_rid >= 0 and i_tid >= 0:
+                max_req = max(i_rid, i_tid)
+                for row in reader:
+                    rlen = len(row)
+                    if rlen <= max_req:
+                        continue
+                    rid = row[i_rid]
+                    if rid not in routes_meta:
+                        continue
+                    tid = row[i_tid]
+                    if not tid:
+                        continue
+                    d_id = 1 if (i_dir >= 0 and rlen > i_dir and row[i_dir].strip() == "1") else 0
+                    svc_id = row[i_svc] if (i_svc >= 0 and rlen > i_svc) else ""
+                    mask = active_services.get(svc_id, 0)
+                    headsign = row[i_hs].strip() if (i_hs >= 0 and rlen > i_hs) else ""
+                    if mask:
+                        active_rd_present.add((rid, d_id))
+                        raw_trips.append((tid, rid, d_id, mask, headsign))
+                    else:
+                        raw_trips.append((tid, rid, d_id, 0, headsign))
 
         del active_services
-        trips_keep = {}
         fallback_rd_added = set()
         for tid, rid, d_id, mask, headsign in raw_trips:
             if mask:
@@ -1840,97 +1827,134 @@ def main():
         del raw_trips
         del active_rd_present
         del fallback_rd_added
-        print(f"Selected {len(trips_keep)} BODS trips for full stop-time extraction")
+        print(f"Selected {len(trips_keep):,} BODS trips for full stop-time extraction")
 
-        # 6. Stream stop_times.txt line-by-line into compact C unsigned 64-bit arrays
-        trip_packed_stops = defaultdict(lambda: array("Q"))
-
+        # 6. Stream stop_times.txt line-by-line via fast csv.reader into C uint64 arrays
+        t_st = time.monotonic()
         with zf.open("stop_times.txt") as f:
-            for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
-                tid = row.get("trip_id")
-                if tid not in trips_keep:
-                    continue
-                s_idx = stop_id_to_idx.get(row.get("stop_id"))
-                if s_idx is None:
-                    continue
-                try:
-                    seq = int(row.get("stop_sequence", 0))
-                    if seq < 0:
+            reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+            header = next(reader, [])
+            col_map = {h.strip(): i for i, h in enumerate(header)}
+            i_tid = col_map.get("trip_id", -1)
+            i_sid = col_map.get("stop_id", -1)
+            i_seq = col_map.get("stop_sequence", -1)
+            i_dep = col_map.get("departure_time", -1)
+            i_arr = col_map.get("arrival_time", -1)
+
+            if i_tid >= 0 and i_sid >= 0:
+                max_req = max(i_tid, i_sid)
+                row_count = 0
+                for row in reader:
+                    row_count += 1
+                    rlen = len(row)
+                    if rlen <= max_req:
+                        continue
+                    tid = row[i_tid]
+                    if tid not in trips_keep:
+                        continue
+                    s_idx = stop_id_to_idx.get(row[i_sid])
+                    if s_idx is None:
+                        continue
+                    if i_seq >= 0 and rlen > i_seq:
+                        try:
+                            seq = int(row[i_seq])
+                            if seq < 0:
+                                seq = 0
+                            elif seq > 16777215:
+                                seq = 16777215
+                        except Exception:
+                            seq = 0
+                    else:
                         seq = 0
-                    elif seq > 16777215:
-                        seq = 16777215
-                except Exception:
-                    seq = 0
 
-                dep_m = parse_time_to_mins(
-                    row.get("departure_time") or row.get("arrival_time") or ""
+                    t_str = ""
+                    if i_dep >= 0 and rlen > i_dep and row[i_dep]:
+                        t_str = row[i_dep]
+                    elif i_arr >= 0 and rlen > i_arr and row[i_arr]:
+                        t_str = row[i_arr]
+
+                    dep_val = DEP_NONE
+                    if len(t_str) >= 5 and t_str[2] == ":":
+                        try:
+                            dm = int(t_str[0:2]) * 60 + int(t_str[3:5])
+                            if 0 <= dm < DEP_NONE:
+                                dep_val = dm
+                        except Exception:
+                            dm = parse_time_to_mins(t_str)
+                            if dm is not None:
+                                dep_val = dm
+                    elif t_str:
+                        dm = parse_time_to_mins(t_str)
+                        if dm is not None:
+                            dep_val = dm
+
+                    trip_packed_stops[tid].append((seq << 40) | (s_idx << 16) | dep_val)
+                print(
+                    f"Scanned {row_count:,} stop_times rows -> {len(trip_packed_stops):,} BODS trips "
+                    f"({time.monotonic() - t_st:.1f}s)"
                 )
-                dep_val = DEP_NONE if dep_m is None else dep_m
-                trip_packed_stops[tid].append((seq << 40) | (s_idx << 16) | dep_val)
-
-        print(f"Extracted stop sequences for {len(trip_packed_stops)} BODS trips")
 
     zip_path.unlink(missing_ok=True)
 
-    # 7. Group BODS trips into unique stop-sequence patterns per (route_id, direction_id)
-    patterns_by_rd = defaultdict(dict)
-
-    while trip_packed_stops:
-        tid, packed_arr = trip_packed_stops.popitem()
+    # 7. Group BODS trips into (route_id -> dir_id -> stop_seq_tuple)
+    t_grp = time.monotonic()
+    routes_patterns = defaultdict(lambda: defaultdict(dict))
+    for tid, packed_arr in trip_packed_stops.items():
         if len(packed_arr) < 2:
             continue
-        packed_list = sorted(packed_arr)
+        items = sorted(packed_arr)
+        seq_indices = []
+        times_list = []
+        for val in items:
+            s_idx = (val >> 16) & 0xFFFFFF
+            dep_val = val & 0xFFFF
+            if not seq_indices or seq_indices[-1] != s_idx:
+                seq_indices.append(s_idx)
+                times_list.append(dep_val)
+        if len(seq_indices) < 2:
+            continue
+        times_list = fill_missing_times(times_list)
+
         rid, d_id, mask, headsign = trips_keep[tid]
-
-        pat_seq = tuple((p >> 16) & 0xFFFFFF for p in packed_list)
-        dep_arr = array("H", (p & 0xFFFF for p in packed_list))
-        if DEP_NONE in dep_arr:
-            interpolate_dep_times(dep_arr)
-
-        rd_map = patterns_by_rd[(rid, d_id)]
-        entry = rd_map.get(pat_seq)
-        if entry is None:
-            entry = {"weight": 0, "trips": [], "headsigns": defaultdict(int)}
-            rd_map[pat_seq] = entry
-
-        w = mask.bit_count() if mask else 0
-        entry["weight"] += w
-        entry["trips"].append((mask, dep_arr))
-        if headsign:
-            entry["headsigns"][headsign] += max(1, w)
+        seq_tuple = tuple(seq_indices)
+        pmap = routes_patterns[rid][d_id]
+        if seq_tuple not in pmap:
+            pmap[seq_tuple] = {"headsign": headsign, "trips": [], "runs": 0}
+        elif not pmap[seq_tuple]["headsign"] and headsign:
+            pmap[seq_tuple]["headsign"] = headsign
+        pmap[seq_tuple]["trips"].append((times_list, mask))
+        pmap[seq_tuple]["runs"] += count_mask_days(mask)
 
     del trip_packed_stops
     del trips_keep
     gc.collect()
+    print(f"Grouped {len(routes_patterns):,} BODS routes into corridor patterns ({time.monotonic() - t_grp:.1f}s)")
 
-    # 8. Cluster BODS patterns into Main Corridor + Special Detour Variants
-    routes_dirs = defaultdict(lambda: {"main": [], "variants": []})
-
-    while patterns_by_rd:
-        (rid, d_id), patterns_data = patterns_by_rd.popitem()
-        main_dir, var_dirs = cluster_direction_patterns(d_id, patterns_data, stops_list)
-        if main_dir:
-            routes_dirs[rid]["main"].append(main_dir)
-        routes_dirs[rid]["variants"].extend(var_dirs)
-
-    gc.collect()
-
-    # 9. Write BODS JSON outputs + record stop coverage for TNDS deduplication
+    # 8. Write BODS route JSONs + build BODS deduplication index
+    used_clean_ids = set()
     route_summaries = []
     prefix_index_records = []
-    used_clean_ids = set()
     bods_line_stops = defaultdict(set)
 
     bods_written = 0
     bods_variants = 0
+    t_wr = time.monotonic()
 
-    for rid, grouped in routes_dirs.items():
+    for rid, dirs_map in routes_patterns.items():
         meta = routes_meta[rid]
-        main_dirs = sorted(grouped["main"], key=lambda d: d["dirId"])
-        var_dirs = sorted(
-            grouped["variants"],
-            key=lambda d: (d["dirId"], -d.get("weeklyRuns", 0)),
-        )
+        main_dirs = []
+        var_dirs = []
+
+        for d_id in sorted(dirs_map.keys()):
+            pmap = dirs_map[d_id]
+            if not pmap:
+                continue
+            m_dir, v_dirs = cluster_direction_patterns(d_id, pmap, stops_list)
+            if m_dir:
+                main_dirs.append(m_dir)
+            var_dirs.extend(v_dirs)
+
+        var_dirs.sort(key=lambda d: (d["dirId"], -d.get("weeklyRuns", 0)))
         ok = write_route_artifacts(
             "bods",
             rid,
@@ -1948,13 +1972,16 @@ def main():
             bods_written += 1
             bods_variants += len(var_dirs)
 
-    del routes_dirs
+    del routes_patterns
     del routes_meta
     gc.collect()
-    print(f"BODS phase complete: {bods_written} routes (+{bods_variants} special variants)")
+    print(
+        f"Wrote {bods_written:,} BODS routes (+{bods_variants:,} detour variants) "
+        f"in {time.monotonic() - t_wr:.1f}s"
+    )
 
-    # 10. Merge missing routes (e.g. Vision Bus 925, school & council routes, Scotland, Wales) from TNDS FTP
-    tnds_written, tnds_variants = merge_tnds_routes(
+    # 9. Merge missing GB routes (incl. Vision Bus 925, Scotland, Wales) from TNDS FTP
+    tnds_written, tnds_variants = merge_tnds_backfill(
         today,
         today_str,
         date_objs,
@@ -1968,35 +1995,30 @@ def main():
 
     total_written = bods_written + tnds_written
     total_variants = bods_variants + tnds_variants
-    sources = ["bods", "tnds"] if tnds_written > 0 else ["bods"]
 
-    with open(OUT_DIR / "meta.json", "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "version": 2,
-                "feed": FEED_SCOPE,
-                "sources": sources,
-                "generatedDate": today_str,
-                "weekDates": iso_dates_by_dow,
-                "routesCount": total_written,
-                "bodsRoutesCount": bods_written,
-                "tndsRoutesCount": tnds_written,
-                "variantsCount": total_variants,
-            },
-            f,
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-
+    # 10. Write Prefix Index, Routes Summary & Metadata JSONs
     with open(OUT_DIR / "prefix_index.json", "w", encoding="utf-8") as f:
         json.dump(prefix_index_records, f, ensure_ascii=False, separators=(",", ":"))
 
     with open(OUT_DIR / "routes_summary.json", "w", encoding="utf-8") as f:
         json.dump(route_summaries, f, ensure_ascii=False, separators=(",", ":"))
 
+    meta_out = {
+        "generatedDate": today_str,
+        "isoDatesByDow": iso_dates_by_dow,
+        "feedScope": FEED_SCOPE,
+        "bodsRoutes": bods_written,
+        "tndsRoutes": tnds_written,
+        "totalRoutes": total_written,
+        "variantsCount": total_variants,
+    }
+    with open(OUT_DIR / "meta.json", "w", encoding="utf-8") as f:
+        json.dump(meta_out, f, ensure_ascii=False, separators=(",", ":"))
+
     print(
-        f"DONE! Total {total_written} routes (BODS: {bods_written}, TNDS backfill: +{tnds_written}; "
-        f"+{total_variants} special detour variants), {len(prefix_index_records)} prefix records."
+        f"DONE in {time.monotonic() - t_all:.1f}s! Total {total_written:,} routes "
+        f"(BODS: {bods_written:,}, TNDS backfill: +{tnds_written:,}; "
+        f"+{total_variants:,} special detour variants), {len(prefix_index_records):,} prefix records."
     )
 
 
