@@ -25,6 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
@@ -43,7 +44,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html _site/index.html
-          python3 scripts/build_bods.py
+          python3 -u scripts/build_bods.py
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
