@@ -1,6 +1,6 @@
 from array import array
-from collections import defaultdict, deque
-from concurrent.futures import ThreadPoolExecutor
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import datetime
 import ftplib
@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -21,12 +22,16 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN Builder v4.2 (curl Keepalive + Pipelined Edition)
+# UKBus BODS + TNDS + NaPTAN Builder v4.3 (Adaptive 6-Stream Full-Power Edition)
 # - Primary source: DfT BODS GTFS (all UK or regional feed)
 # - Backfill source: Traveline National Dataset (TNDS) via curl FTP + DfT NaPTAN
-# - Uses curl with TCP keepalive (--keepalive-time 20), resume (-C -), stall
-#   detection, and 2-worker pipelined prefetching so Azure/GitHub NAT never
-#   drops idle FTP control channels ([Errno 104] Connection reset by peer).
+# - AdaptiveConcurrencyController starts at max 6 parallel FTP streams and
+#   automatically scales down (6 -> 5 -> 4 -> ...) if the FTP server enforces a
+#   concurrent connection ceiling (e.g. FTP 421 / too many connections).
+# - Queries archive sizes first and schedules largest archives first (LPT) so
+#   all 11 GB regions finish together in minimal wall-clock time (~9-15 mins).
+# - Removes the 300s single-file cutoff (uses 1200s max + 45s stall detection)
+#   and streams completed archives directly into XML parsing via as_completed().
 # - Zero-loss byte pre-screening skips already-covered BODS XMLs in ~0.1ms.
 # - 7-day independent UK schedule (Europe/London), per-stop exact times,
 #   mid-route starts, short workings, special detour variants, bank holidays,
@@ -42,18 +47,25 @@ TNDS_HOST = os.environ.get("TNDS_HOST", "ftp.tnds.basemap.co.uk").strip()
 TNDS_USER = os.environ.get("TNDS_USER", "").strip()
 TNDS_PASS = os.environ.get("TNDS_PASS", "").strip()
 
-# Priority order: North West (Bolton / Vision Bus 925), Scotland, Wales first,
-# then remaining English regions (all 11 GB TNDS regional archives included).
-TNDS_REGION_CODES = ["NW", "S", "W", "WM", "Y", "NE", "EM", "EA", "SE", "SW", "L"]
+try:
+    TNDS_MAX_WORKERS = max(1, min(8, int(os.environ.get("TNDS_MAX_WORKERS", "6"))))
+except Exception:
+    TNDS_MAX_WORKERS = 6
 
-# Soft budget (22 mins) so GitHub Actions (30m timeout) always completes & deploys cleanly
-TIME_BUDGET_SECS = 22 * 60
+# Default fallback order (largest / highest-priority regions first) if FTP SIZE is unavailable
+TNDS_REGION_CODES = ["NW", "S", "SE", "SW", "L", "WM", "W", "Y", "EA", "EM", "NE"]
+
+# Soft budget (38 mins) matching workflow timeout-minutes: 45 so all 11 regions always finish & deploy
+TIME_BUDGET_SECS = 38 * 60
 
 OUT_DIR = Path("_site/data")
 ROUTES_DIR = OUT_DIR / "routes"
 
 DEP_NONE = 65535
 UK_TZ = ZoneInfo("Europe/London")
+
+# Thread-safe logging lock so parallel curl workers never interleave log lines
+_LOG_LOCK = threading.Lock()
 
 # Compiled regex for ISO-8601 TransXChange durations (e.g. PT3M, PT1H5M30S)
 ISO_DUR_RE = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?")
@@ -68,6 +80,11 @@ TXC_STOPPOINTS_CLOSE_RE = re.compile(rb"</(?:[A-Za-z0-9_]+:)?StopPoints>")
 TXC_STOP_REF_RE = re.compile(
     rb"<(?:[A-Za-z0-9_]+:)?(?:StopPointRef|AtcoCode)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:StopPointRef|AtcoCode)>"
 )
+
+
+def log(msg):
+    with _LOG_LOCK:
+        print(msg, flush=True)
 
 
 def classify_region(lat, lng):
@@ -191,7 +208,7 @@ def fetch_uk_bank_holidays(date_objs):
     tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
     target_isos = {d.isoformat() for d, _, _ in date_objs}
     try:
-        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.2"})
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.3"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
@@ -227,7 +244,7 @@ def fetch_uk_bank_holidays(date_objs):
                     tags.add("StAndrewsDay")
                 tags.add("HolidayMondays")
     except Exception as exc:
-        print(f"Warning: Could not fetch GOV.UK bank holidays ({exc}); continuing without bank holiday overrides.")
+        log(f"Warning: Could not fetch GOV.UK bank holidays ({exc}); continuing without bank holiday overrides.")
     return tags_by_region_date
 
 
@@ -240,15 +257,15 @@ def download_naptan_stops():
     csv_path = Path("naptan_stops.csv")
     t0 = time.monotonic()
     try:
-        print(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
-        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.2"})
+        log(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
+        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.3"})
         with urllib.request.urlopen(req, timeout=120) as resp, open(csv_path, "wb") as f:
             while True:
                 chunk = resp.read(1024 * 1024)
                 if not chunk:
                     break
                 f.write(chunk)
-        print(
+        log(
             f"Downloaded NaPTAN CSV ({csv_path.stat().st_size / (1024 * 1024):.1f} MB "
             f"in {time.monotonic() - t0:.1f}s)"
         )
@@ -291,12 +308,12 @@ def download_naptan_stops():
                     else:
                         name = common or locality or atco
                     naptan[atco] = (name, ind, lat, lng)
-        print(
+        log(
             f"Indexed {len(naptan):,} NaPTAN stops with WGS84 coordinates "
             f"({time.monotonic() - t_parse:.1f}s)"
         )
     except Exception as exc:
-        print(f"Warning: NaPTAN download failed ({exc}); TNDS will rely on BODS/inline coordinates.")
+        log(f"Warning: NaPTAN download failed ({exc}); TNDS will rely on BODS/inline coordinates.")
     finally:
         csv_path.unlink(missing_ok=True)
     return naptan
@@ -1462,25 +1479,87 @@ def parse_tnds_xml_bytes(
 
 
 # ==============================================================================
-# ROCK-SOLID TNDS FTP DISCOVERY & CURL DOWNLOADER (KEEPALIVE + RESUME)
+# ADAPTIVE FULL-POWER TNDS FTP DISCOVERY & CURL DOWNLOADER
 # ==============================================================================
+
+class AdaptiveConcurrencyController:
+    """
+    Dynamically controls concurrent FTP download streams:
+    - Starts at `max_slots` (default 6) for maximum aggregate bandwidth.
+    - If the FTP server rejects a stream due to connection limits (e.g. 421 /
+      too many concurrent users), steps down the ceiling by 1 (debounced so a
+      simultaneous burst only steps down once) down to `min_slots` (1), and
+      applies a brief cooldown before queued streams acquire a slot.
+    """
+
+    def __init__(self, max_slots=6, min_slots=1):
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._limit = max(min_slots, max_slots)
+        self._min_slots = min_slots
+        self._active = 0
+        self._cooldown_until = 0.0
+        self._last_scale_at = 0.0
+
+    @property
+    def current_limit(self):
+        with self._lock:
+            return self._limit
+
+    def acquire(self):
+        with self._cond:
+            while True:
+                now = time.monotonic()
+                if now < self._cooldown_until:
+                    self._cond.wait(timeout=max(0.1, self._cooldown_until - now))
+                    continue
+                if self._active < self._limit:
+                    self._active += 1
+                    return self._active, self._limit
+                self._cond.wait(timeout=0.5)
+
+    def release(self):
+        with self._cond:
+            if self._active > 0:
+                self._active -= 1
+            self._cond.notify_all()
+
+    def scale_down(self):
+        with self._cond:
+            now = time.monotonic()
+            old = self._limit
+            # Debounce simultaneous 421 hits from the same wave so we drop 1 slot at a time
+            if (now - self._last_scale_at) >= 3.0 and self._limit > self._min_slots:
+                self._limit -= 1
+                self._last_scale_at = now
+            self._cooldown_until = max(self._cooldown_until, now + 4.0)
+            self._cond.notify_all()
+            return old, self._limit
+
 
 def discover_tnds_region_files():
     """
-    Quickly list available regional zip files on TNDS FTP (usually <1s), then
-    close the control session immediately. Falls back to root <CODE>.zip paths.
+    List available regional zip files on TNDS FTP and query their byte sizes
+    so we can schedule largest archives first (LPT) for minimal total wall time.
+    Returns list of tuples: [(region_code, remote_path, size_bytes), ...].
     """
     found = {}
+    sizes = {}
     search_dirs = ["", "TNDSV2.5", "TXC2.5", "TNDS", "TXC2.1"]
     target_set = {f"{c}.ZIP": c for c in TNDS_REGION_CODES}
 
     ftp = None
     try:
-        print(f"Listing TNDS FTP archives on {TNDS_HOST} ...")
+        log(f"Listing TNDS FTP archives & sizes on {TNDS_HOST} ...")
         ftp = ftplib.FTP()
         ftp.connect(TNDS_HOST, 21, timeout=30)
         ftp.login(TNDS_USER, TNDS_PASS)
         ftp.set_pasv(True)
+        try:
+            ftp.voidcmd("TYPE I")
+        except Exception:
+            pass
+
         for sdir in search_dirs:
             try:
                 entries = ftp.nlst(sdir) if sdir else ftp.nlst()
@@ -1492,10 +1571,16 @@ def discover_tnds_region_files():
                     code = target_set[base]
                     if code not in found:
                         found[code] = entry
+                        try:
+                            sz = ftp.size(entry)
+                            if sz and sz > 0:
+                                sizes[code] = int(sz)
+                        except Exception:
+                            pass
             if len(found) >= 5:
                 break
     except Exception as exc:
-        print(f"Warning: TNDS FTP directory listing failed ({exc}); falling back to default root filenames.")
+        log(f"Warning: TNDS FTP directory listing failed ({exc}); falling back to default root filenames.")
     finally:
         if ftp is not None:
             try:
@@ -1508,23 +1593,74 @@ def discover_tnds_region_files():
 
     if not found:
         found = {c: f"{c}.zip" for c in TNDS_REGION_CODES}
-    print(f"Resolved {len(found)} TNDS regional archives: {sorted(found.keys())}")
-    return found
+
+    # LPT Scheduling: sort largest archives first so big regions overlap fully from t=0
+    rank_fallback = {c: i for i, c in enumerate(TNDS_REGION_CODES)}
+    ordered = sorted(
+        [(code, path, sizes.get(code, 0)) for code, path in found.items()],
+        key=lambda item: (-item[2], rank_fallback.get(item[0], 99)),
+    )
+    total_mb = sum(sz for _, _, sz in ordered) / (1024 * 1024)
+    if total_mb > 0:
+        summary_str = ", ".join(f"{c}({sz / (1024 * 1024):.0f}MB)" for c, _, sz in ordered)
+        log(f"Resolved {len(ordered)} TNDS archives (~{total_mb:.0f} MB total, largest-first): {summary_str}")
+    else:
+        log(f"Resolved {len(ordered)} TNDS regional archives: {[c for c, _, _ in ordered]}")
+    return ordered
 
 
 def _curl_config_escape(value):
     return str(value).replace("\\", "\\\\").replace('"', '\\"')
 
 
-def download_tnds_archive_curl(region_code, remote_path):
+def _is_ftp_concurrency_error(returncode, err_text, bytes_gained):
+    """
+    Detect whether a curl FTP failure indicates a concurrent-connection limit
+    or login throttling on the FTP server (as opposed to a normal mid-file drop).
+    """
+    if bytes_gained > 256 * 1024:
+        return False
+    low = (err_text or "").lower()
+    limit_keywords = (
+        "421",
+        "too many",
+        "maximum",
+        "max connections",
+        "max users",
+        "limit",
+        "already connected",
+        "try again later",
+        "530",
+        "weird server reply",
+        "couldn't connect",
+        "failed to connect",
+    )
+    if any(k in low for k in limit_keywords):
+        return True
+    if returncode in (7, 8, 9, 10, 11, 13, 14, 15, 67):
+        return True
+    return False
+
+
+def download_tnds_archive_curl(
+    region_code,
+    remote_path,
+    expected_size,
+    limiter,
+    pipeline_start,
+    launch_stagger_sec=0.0,
+):
     """
     Download a single TNDS regional archive via system `curl` with:
+    - Adaptive concurrency slot acquisition (auto-scales down on FTP 421)
     - TCP keepalive every 20s (prevents Azure/GitHub NAT 4-min idle drops)
-    - Passive FTP without EPSV (avoids firewall hangs)
-    - Automatic resume (-C -) on transient disconnects
-    - Stall detection (--speed-limit 2048 --speed-time 45)
-    - Credentials passed securely via stdin (-K -) so they never appear in args
+    - No artificial 5-min cutoff (--max-time 1200) + 45s stall detection
+    - Automatic resume (-C -) on transient disconnects (up to 8 attempts)
+    - Credentials passed securely via stdin (-K -)
     """
+    if launch_stagger_sec > 0:
+        time.sleep(launch_stagger_sec)
+
     local_zip = Path(f"tnds_{region_code}.zip")
     clean_remote = remote_path.lstrip("/")
     quoted_remote = urllib.parse.quote(clean_remote, safe="/")
@@ -1533,73 +1669,105 @@ def download_tnds_archive_curl(region_code, remote_path):
 
     t_start = time.monotonic()
     use_resume = False
+    max_attempts = 8
 
-    for attempt in range(1, 5):
-        if not use_resume:
-            local_zip.unlink(missing_ok=True)
+    for attempt in range(1, max_attempts + 1):
+        elapsed = time.monotonic() - pipeline_start
+        if attempt == 1 and elapsed >= TIME_BUDGET_SECS:
+            log(f"TNDS {region_code}: skipped starting download (time budget {elapsed:.0f}s reached)")
+            return None
 
-        can_resume = use_resume and local_zip.exists() and local_zip.stat().st_size > 0
-        cmd = [
-            "curl",
-            "--silent",
-            "--show-error",
-            "--fail",
-            "--ftp-pasv",
-            "--disable-epsv",
-            "--keepalive-time", "20",
-            "--connect-timeout", "30",
-            "--speed-limit", "2048",
-            "--speed-time", "45",
-            "--max-time", "300",
-            "-K", "-",
-            "-o", str(local_zip),
-        ]
-        if can_resume:
-            cmd.extend(["-C", "-"])
-        cmd.append(ftp_url)
-
-        action = "resuming" if can_resume else "downloading"
-        print(f"TNDS {region_code}: {action} {clean_remote} (attempt {attempt}/4) ...")
-
+        active_now, limit_now = limiter.acquire()
+        need_backoff = 0
         try:
+            if not use_resume:
+                local_zip.unlink(missing_ok=True)
+
+            before_bytes = local_zip.stat().st_size if local_zip.exists() else 0
+            can_resume = use_resume and before_bytes > 0
+            cmd = [
+                "curl",
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--ftp-pasv",
+                "--disable-epsv",
+                "--keepalive-time", "20",
+                "--connect-timeout", "30",
+                "--speed-limit", "2048",
+                "--speed-time", "45",
+                "--max-time", "1200",
+                "-K", "-",
+                "-o", str(local_zip),
+            ]
+            if can_resume:
+                cmd.extend(["-C", "-"])
+            cmd.append(ftp_url)
+
+            action = f"resuming from {before_bytes / (1024 * 1024):.1f} MB" if can_resume else "downloading"
+            log(
+                f"TNDS {region_code}: {action} {clean_remote} "
+                f"(attempt {attempt}/{max_attempts}, active {active_now}/{limit_now}) ..."
+            )
+
             res = subprocess.run(
                 cmd,
                 input=cfg_input,
                 text=True,
                 capture_output=True,
-                timeout=330,
+                timeout=1230,
             )
-            if res.returncode == 0 and local_zip.exists() and local_zip.stat().st_size > 100:
+            after_bytes = local_zip.stat().st_size if local_zip.exists() else 0
+            gained = max(0, after_bytes - before_bytes)
+
+            if res.returncode == 0 and after_bytes > 100:
                 if zipfile.is_zipfile(local_zip):
-                    mb = local_zip.stat().st_size / (1024 * 1024)
+                    mb = after_bytes / (1024 * 1024)
                     dt = time.monotonic() - t_start
                     speed = mb / max(0.1, dt)
-                    print(f"TNDS {region_code}: downloaded {mb:.1f} MB in {dt:.1f}s ({speed:.2f} MB/s)")
+                    log(f"TNDS {region_code}: downloaded {mb:.1f} MB in {dt:.1f}s ({speed:.2f} MB/s)")
                     return local_zip
-                print(
+                log(
                     f"Warning: TNDS {region_code} failed zip integrity check on attempt {attempt}; retrying fresh."
                 )
                 use_resume = False
+                need_backoff = 3
             else:
                 err_lines = [ln.strip() for ln in (res.stderr or "").splitlines() if ln.strip()]
                 short_err = err_lines[-1] if err_lines else f"curl exit code {res.returncode}"
                 if TNDS_PASS:
                     short_err = short_err.replace(TNDS_PASS, "***")
-                print(f"Warning: TNDS {region_code} attempt {attempt} failed: {short_err}")
+                log(f"Warning: TNDS {region_code} attempt {attempt} failed: {short_err}")
+
+                if _is_ftp_concurrency_error(res.returncode, short_err, gained):
+                    old_l, new_l = limiter.scale_down()
+                    if new_l < old_l:
+                        log(
+                            f"Adaptive FTP throttle: server rejected stream -> "
+                            f"reduced max parallel downloads {old_l} -> {new_l}"
+                        )
+                    need_backoff = min(15, 3 * attempt)
+                else:
+                    need_backoff = min(10, 2 * attempt)
+
                 # curl 33/36 = server rejected byte-range resume -> retry clean
                 if res.returncode in (33, 36):
                     use_resume = False
-                elif local_zip.exists() and local_zip.stat().st_size > 0:
+                elif after_bytes > 0:
                     use_resume = True
         except subprocess.TimeoutExpired:
-            print(f"Warning: TNDS {region_code} attempt {attempt} timed out after 330s")
+            log(f"Warning: TNDS {region_code} attempt {attempt} timed out after 1230s")
             use_resume = local_zip.exists() and local_zip.stat().st_size > 0
+            need_backoff = 3
         except Exception as exc:
-            print(f"Warning: TNDS {region_code} attempt {attempt} error: {exc}")
+            log(f"Warning: TNDS {region_code} attempt {attempt} error: {exc}")
             use_resume = False
+            need_backoff = 3
+        finally:
+            limiter.release()
 
-        if attempt < 4:
-            time.sleep(2 * attempt)
+        if attempt < max_attempts and need_backoff > 0:
+            time.sleep(need_backoff)
 
     local_zip.unlink(missing_ok=True)
     return None
@@ -1618,65 +1786,63 @@ def merge_tnds_backfill(
     prefix_index_records,
 ):
     if not TNDS_USER or not TNDS_PASS:
-        print("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
-        return 0, 0
+        log("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
+        return 0, 0, [], []
 
     bank_hol_tags_by_region = fetch_uk_bank_holidays(date_objs)
     naptan_stops = download_naptan_stops()
-    region_files = discover_tnds_region_files()
+    target_regions = discover_tnds_region_files()
 
-    target_regions = [
-        (code, region_files[code])
-        for code in TNDS_REGION_CODES
-        if code in region_files
-    ]
     if not target_regions:
         del naptan_stops
         gc.collect()
-        return 0, 0
+        return 0, 0, [], []
 
     tnds_written = 0
     tnds_variants = 0
+    completed_regions = []
+    failed_regions = []
 
-    # Pipeline: 2 background curl workers prefetch upcoming regions while main thread parses
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        pending = deque()
-        next_submit = 0
+    limiter = AdaptiveConcurrencyController(max_slots=TNDS_MAX_WORKERS, min_slots=1)
+    log(
+        f"Starting adaptive multi-stream TNDS backfill for {len(target_regions)} regions "
+        f"(initial max {TNDS_MAX_WORKERS} parallel streams; auto-scales down on FTP limits) ..."
+    )
 
-        while next_submit < len(target_regions) and len(pending) < 2:
-            rc, rp = target_regions[next_submit]
-            pending.append((rc, pool.submit(download_tnds_archive_curl, rc, rp)))
-            next_submit += 1
+    with ThreadPoolExecutor(max_workers=TNDS_MAX_WORKERS) as pool:
+        future_to_region = {}
+        for idx_r, (rc, rp, sz) in enumerate(target_regions):
+            # Mild 0.8s stagger for initial wave so 6 FTP handshakes don't collide at t=0
+            stagger = (idx_r * 0.8) if idx_r < TNDS_MAX_WORKERS else 0.0
+            fut = pool.submit(
+                download_tnds_archive_curl,
+                rc,
+                rp,
+                sz,
+                limiter,
+                pipeline_start,
+                stagger,
+            )
+            future_to_region[fut] = rc
 
-        while pending:
-            region_code, fut = pending.popleft()
+        # Process each archive IMMEDIATELY as it finishes downloading (zero head-of-line blocking)
+        for fut in as_completed(future_to_region):
+            region_code = future_to_region[fut]
             local_zip = None
             try:
                 local_zip = fut.result()
             except Exception as exc:
-                print(f"Warning: TNDS {region_code} download worker raised error: {exc}")
-
-            # Immediately queue next download while we parse this archive (within time budget)
-            elapsed = time.monotonic() - pipeline_start
-            if next_submit < len(target_regions):
-                if elapsed < TIME_BUDGET_SECS:
-                    nrc, nrp = target_regions[next_submit]
-                    pending.append((nrc, pool.submit(download_tnds_archive_curl, nrc, nrp)))
-                    next_submit += 1
-                else:
-                    print(
-                        f"Time budget reached ({elapsed:.0f}s); finishing queued downloads "
-                        f"and proceeding to deploy safely."
-                    )
-                    next_submit = len(target_regions)
+                log(f"Warning: TNDS {region_code} download worker raised error: {exc}")
 
             if not local_zip or not local_zip.exists():
+                failed_regions.append(region_code)
                 continue
 
             reg_routes = 0
             skipped_fast = 0
             parsed_xml = 0
             t_reg = time.monotonic()
+            region_ok = False
             try:
                 with zipfile.ZipFile(local_zip, "r") as zf:
                     xml_names = [n for n in zf.namelist() if n.lower().endswith(".xml")]
@@ -1732,25 +1898,41 @@ def merge_tnds_backfill(
                                 tnds_variants += len(var_dirs)
                                 reg_routes += 1
                         if idx_x % 1500 == 0:
-                            print(
+                            log(
                                 f"  TNDS {region_code}: {idx_x}/{total_xml} XMLs "
                                 f"(fast-skipped {skipped_fast}, parsed {parsed_xml}, +{reg_routes} routes)"
                             )
+                region_ok = True
             except Exception as exc:
-                print(f"Warning: Failed reading TNDS {region_code} archive: {exc}")
+                log(f"Warning: Failed reading TNDS {region_code} archive: {exc}")
             finally:
                 local_zip.unlink(missing_ok=True)
                 gc.collect()
 
-            print(
+            if region_ok:
+                completed_regions.append(region_code)
+            else:
+                failed_regions.append(region_code)
+
+            log(
                 f"TNDS {region_code}: {skipped_fast + parsed_xml} XMLs "
                 f"(fast-skipped {skipped_fast}, parsed {parsed_xml}) -> "
-                f"merged +{reg_routes} missing routes ({time.monotonic() - t_reg:.1f}s)"
+                f"merged +{reg_routes} missing routes ({time.monotonic() - t_reg:.1f}s) "
+                f"[{len(completed_regions)}/{len(target_regions)} regions done, "
+                f"stream limit={limiter.current_limit}]"
             )
+
+    completed_regions.sort()
+    failed_regions.sort()
+    log(
+        f"TNDS summary: completed {len(completed_regions)}/{len(target_regions)} regions "
+        f"({completed_regions}), failed/skipped: {failed_regions}, "
+        f"final parallel stream limit: {limiter.current_limit}"
+    )
 
     del naptan_stops
     gc.collect()
-    return tnds_written, tnds_variants
+    return tnds_written, tnds_variants, completed_regions, failed_regions
 
 
 # ==============================================================================
@@ -1767,19 +1949,19 @@ def main():
     ROUTES_DIR.mkdir(parents=True, exist_ok=True)
 
     today, today_str, date_to_bit, date_list, date_objs, iso_dates_by_dow = get_next_7_uk_dates()
-    print(f"Building 7-day UK schedule starting {today_str} ({iso_dates_by_dow})")
+    log(f"Building 7-day UK schedule starting {today_str} ({iso_dates_by_dow})")
 
     zip_path = Path("bods_gtfs.zip")
     t_bods_dl = time.monotonic()
-    print(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.2"})
+    log(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
+    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.3"})
     with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
         while True:
             chunk = resp.read(1024 * 1024)
             if not chunk:
                 break
             f.write(chunk)
-    print(
+    log(
         f"Downloaded {zip_path.stat().st_size / (1024 * 1024):.1f} MB "
         f"in {time.monotonic() - t_bods_dl:.1f}s"
     )
@@ -1835,7 +2017,7 @@ def main():
                     idx = len(stops_list)
                     stops_list.append((sid, name, ind[:24], lat, lng))
                     stop_id_to_idx[sid] = idx
-        print(f"Loaded {len(stops_list):,} BODS stops")
+        log(f"Loaded {len(stops_list):,} BODS stops")
 
         # 3. 7-day active service bitmasks from calendar.txt + calendar_dates.txt
         active_services = defaultdict(int)
@@ -1871,7 +2053,7 @@ def main():
                             active_services[svc_id] &= ~bit
 
         active_services = {k: v for k, v in active_services.items() if v}
-        print(f"Computed 7-day masks for {len(active_services):,} active BODS service calendars")
+        log(f"Computed 7-day masks for {len(active_services):,} active BODS service calendars")
 
         # 4. Routes
         with zf.open("routes.txt") as f:
@@ -1884,7 +2066,7 @@ def main():
                     "number": num,
                     "operator": agencies.get(row.get("agency_id", ""), "UK Bus"),
                 }
-        print(f"Loaded {len(routes_meta):,} raw BODS routes")
+        log(f"Loaded {len(routes_meta):,} raw BODS routes")
 
         # 5. Trips (fast csv.reader column-index mode)
         raw_trips = []
@@ -1934,7 +2116,7 @@ def main():
         del raw_trips
         del active_rd_present
         del fallback_rd_added
-        print(f"Selected {len(trips_keep):,} BODS trips for full stop-time extraction")
+        log(f"Selected {len(trips_keep):,} BODS trips for full stop-time extraction")
 
         # 6. Stream stop_times.txt line-by-line via fast csv.reader into C uint64 arrays
         t_st = time.monotonic()
@@ -1996,7 +2178,7 @@ def main():
                             dep_val = dm
 
                     trip_packed_stops[tid].append((seq << 40) | (s_idx << 16) | dep_val)
-                print(
+                log(
                     f"Scanned {row_count:,} stop_times rows -> {len(trip_packed_stops):,} BODS trips "
                     f"({time.monotonic() - t_st:.1f}s)"
                 )
@@ -2035,7 +2217,7 @@ def main():
     del trip_packed_stops
     del trips_keep
     gc.collect()
-    print(f"Grouped {len(routes_patterns):,} BODS routes into corridor patterns ({time.monotonic() - t_grp:.1f}s)")
+    log(f"Grouped {len(routes_patterns):,} BODS routes into corridor patterns ({time.monotonic() - t_grp:.1f}s)")
 
     # 8. Write BODS route JSONs + build BODS deduplication index
     used_clean_ids = set()
@@ -2082,13 +2264,13 @@ def main():
     del routes_patterns
     del routes_meta
     gc.collect()
-    print(
+    log(
         f"Wrote {bods_written:,} BODS routes (+{bods_variants:,} detour variants) "
         f"in {time.monotonic() - t_wr:.1f}s"
     )
 
-    # 9. Merge missing GB routes (incl. Vision Bus 925, Scotland, Wales) from TNDS FTP
-    tnds_written, tnds_variants = merge_tnds_backfill(
+    # 9. Merge missing GB routes (incl. Vision Bus 925, Scotland, Wales, London) from TNDS FTP
+    tnds_written, tnds_variants, tnds_done, tnds_failed = merge_tnds_backfill(
         t_all,
         today,
         today_str,
@@ -2117,15 +2299,17 @@ def main():
         "feedScope": FEED_SCOPE,
         "bodsRoutes": bods_written,
         "tndsRoutes": tnds_written,
+        "tndsRegionsCompleted": tnds_done,
+        "tndsRegionsFailed": tnds_failed,
         "totalRoutes": total_written,
         "variantsCount": total_variants,
     }
     with open(OUT_DIR / "meta.json", "w", encoding="utf-8") as f:
         json.dump(meta_out, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(
+    log(
         f"DONE in {time.monotonic() - t_all:.1f}s! Total {total_written:,} routes "
-        f"(BODS: {bods_written:,}, TNDS backfill: +{tnds_written:,}; "
+        f"(BODS: {bods_written:,}, TNDS backfill: +{tnds_written:,} across {len(tnds_done)}/11 regions; "
         f"+{total_variants:,} special detour variants), {len(prefix_index_records):,} prefix records."
     )
 
