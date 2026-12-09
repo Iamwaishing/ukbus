@@ -694,10 +694,7 @@
         tab_routes: '路線',
         tab_saved: '收藏',
         tab_settings: '設定',
-        search_mode_route: '路線',
-        search_mode_place: '地點/站名',
         route_input_placeholder: '用下方鍵盤輸入（如 534、575、125）',
-        place_input_placeholder: '輸入地點、車站或公司（如 Bolton、Hospital）',
         region_all: '全區',
         region_bolton: 'Bolton',
         region_manchester: '大曼徹斯特',
@@ -827,10 +824,7 @@
         tab_routes: 'Routes',
         tab_saved: 'Saved',
         tab_settings: 'Settings',
-        search_mode_route: 'Route',
-        search_mode_place: 'Place / Stop',
         route_input_placeholder: 'Tap keypad below (e.g. 534, 575, 125)',
-        place_input_placeholder: 'Search place, stop or operator (e.g. Bolton)',
         region_all: 'All Areas',
         region_bolton: 'Bolton',
         region_manchester: 'Greater Manchester',
@@ -1546,8 +1540,7 @@
           tflLineId: r.tflLineId || '',
           out: r.directions[0] ? r.directions[0].headsign : '',
           in: r.directions[1] ? r.directions[1].headsign : '',
-          bbox: allStops.length ? [minLat, minLng, maxLat, maxLng] : null,
-          searchBlob: `${r.number} ${r.operator} ${r.region} ${r.subregion || ''} ${r.directions.map(d => d.headsign + ' ' + (d.via || '') + ' ' + d.stops.map(s => s.name).join(' ')).join(' ')}`.toLowerCase()
+          bbox: allStops.length ? [minLat, minLng, maxLat, maxLng] : null
         };
       });
     }
@@ -1560,7 +1553,6 @@
       savedStops: loadArrayStorage('ukbus_saved_v2'),
       activeTab: 'nearby',
       selectedRegion: 'all',
-      searchMode: 'route',
       searchQuery: '',
       keypadOpen: true,
       activeRouteId: null,
@@ -1881,10 +1873,7 @@
 
         if (Array.isArray(summaryData) && summaryData.length > 0) {
           state.bodsRoutesSummary = summaryData
-            .map(r => ({
-              ...r,
-              searchBlob: `${r.number} ${r.operator || ''} ${r.region || ''} ${r.subregion || ''} ${r.out || ''} ${r.in || ''}`.toLowerCase()
-            }))
+            .slice()
             .sort(naturalRouteSort);
 
           const present = new Set(['all']);
@@ -3429,27 +3418,9 @@
     /**
      * 13. ROUTES SEARCH & SMOOTH SMART NUMPAD HANDLERS
      */
-    function setSearchMode(mode) {
-      state.searchMode = mode;
-      state.searchQuery = '';
-      state.keypadOpen = (mode === 'route');
-      renderPanel({ preserveScroll: false });
-      if (mode === 'place') {
-        setTimeout(() => {
-          const inp = document.getElementById('place-search-input');
-          if (inp) inp.focus();
-        }, 40);
-      }
-    }
-
     function setRegion(region) {
       state.selectedRegion = region;
       renderPanel({ preserveScroll: false });
-    }
-
-    function handlePlaceInput(val) {
-      state.searchQuery = val;
-      renderRoutesListOnly();
     }
 
     function clearSearch() {
@@ -3485,8 +3456,7 @@
 
     function getFilteredRoutes() {
       const reg = state.selectedRegion;
-      const q = state.searchQuery.trim().toLowerCase();
-      const qUpper = q.toUpperCase();
+      const qUpper = state.searchQuery.trim().toUpperCase();
 
       return state.bodsRoutesSummary.filter(r => {
         if (reg !== 'all') {
@@ -3496,11 +3466,8 @@
             return false;
           }
         }
-        if (!q) return true;
-        if (state.searchMode === 'route') {
-          return String(r.number || '').toUpperCase().startsWith(qUpper);
-        }
-        return (r.searchBlob || '').includes(q);
+        if (!qUpper) return true;
+        return String(r.number || '').toUpperCase().startsWith(qUpper);
       });
     }
 
@@ -3649,13 +3616,7 @@
       return `<div class="space-y-2 pb-4">${cards}${truncatedBanner}</div>`;
     }
 
-    function renderRoutesListOnly() {
-      const el = document.getElementById('routes-list-container');
-      if (el) el.innerHTML = renderRoutesListHtml();
-    }
-
     function renderSmartNumpadHtml() {
-      if (state.searchMode !== 'route') return '';
       const scope = state.selectedRegion;
       const prefix = state.searchQuery;
       const validNext = RoutePrefixIndex.getNextValidChars(scope, prefix);
@@ -3713,41 +3674,22 @@
                 </button>`;
       }).join('');
 
-      const searchControl = state.searchMode === 'route'
-        ? `<div class="flex items-center gap-2">
-             <div onclick="if(!state.keypadOpen) toggleKeypad()" class="theme-card flex-1 h-11 px-3.5 rounded-xl border flex items-center justify-between cursor-pointer">
-               <span class="${state.searchQuery ? 'text-base font-extrabold tracking-wider text-slate-900 dark:text-white' : 'text-xs text-slate-400 dark:text-slate-500'} truncate">
-                 ${state.searchQuery ? escapeHtml(state.searchQuery) : escapeHtml(t('route_input_placeholder'))}
-               </span>
-               ${state.searchQuery ? `<button type="button" onclick="event.stopPropagation();clearSearch()" class="text-slate-400 hover:text-slate-600 px-1 text-sm font-bold">✕</button>` : ''}
-             </div>
-             <button id="btn-toggle-keypad" type="button" onclick="toggleKeypad()" class="theme-muted-btn h-11 px-3 rounded-xl border text-xs font-bold text-slate-700 dark:text-slate-200 shrink-0 active:scale-95 transition">
-               ${escapeHtml(state.keypadOpen ? t('keypad_hide') : t('keypad_show'))}
-             </button>
-           </div>`
-        : `<div class="relative">
-             <input id="place-search-input" type="search" value="${escapeHtml(state.searchQuery)}"
-                    oninput="handlePlaceInput(this.value)"
-                    placeholder="${escapeHtml(t('place_input_placeholder'))}"
-                    class="theme-card accent-focus-ring w-full h-11 pl-3.5 pr-9 rounded-xl border text-slate-900 dark:text-white placeholder-slate-400" />
-             ${state.searchQuery ? `<button type="button" onclick="clearSearch()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm px-1">✕</button>` : ''}
-           </div>`;
+      const searchControl = `
+        <div class="flex items-center gap-2">
+          <div onclick="if(!state.keypadOpen) toggleKeypad()" class="theme-card flex-1 h-11 px-3.5 rounded-xl border flex items-center justify-between cursor-pointer">
+            <span class="${state.searchQuery ? 'text-base font-extrabold tracking-wider text-slate-900 dark:text-white' : 'text-xs text-slate-400 dark:text-slate-500'} truncate">
+              ${state.searchQuery ? escapeHtml(state.searchQuery) : escapeHtml(t('route_input_placeholder'))}
+            </span>
+            ${state.searchQuery ? `<button type="button" onclick="event.stopPropagation();clearSearch()" class="text-slate-400 hover:text-slate-600 px-1 text-sm font-bold">✕</button>` : ''}
+          </div>
+          <button id="btn-toggle-keypad" type="button" onclick="toggleKeypad()" class="theme-muted-btn h-11 px-3 rounded-xl border text-xs font-bold text-slate-700 dark:text-slate-200 shrink-0 active:scale-95 transition">
+            ${escapeHtml(state.keypadOpen ? t('keypad_hide') : t('keypad_show'))}
+          </button>
+        </div>`;
 
       return `
         <div class="flex-1 flex flex-col min-h-0">
           <div class="px-4 pt-3 pb-2 space-y-2.5 shrink-0 max-w-2xl mx-auto w-full">
-            <!-- Mode Switcher: Route Number vs Place/Stop -->
-            <div class="theme-muted p-1 rounded-xl border grid grid-cols-2 gap-1">
-              <button type="button" onclick="setSearchMode('route')"
-                      class="py-1.5 rounded-lg text-xs font-bold transition ${state.searchMode === 'route' ? 'theme-card shadow-sm text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}">
-                ${escapeHtml(t('search_mode_route'))}
-              </button>
-              <button type="button" onclick="setSearchMode('place')"
-                      class="py-1.5 rounded-lg text-xs font-bold transition ${state.searchMode === 'place' ? 'theme-card shadow-sm text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}">
-                ${escapeHtml(t('search_mode_place'))}
-              </button>
-            </div>
-
             ${searchControl}
 
             <!-- Region Filter Bar -->
