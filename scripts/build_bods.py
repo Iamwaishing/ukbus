@@ -1,4 +1,6 @@
 from array import array
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import datetime
 import ftplib
@@ -7,21 +9,25 @@ import io
 import json
 import math
 import os
+from pathlib import Path
 import re
+import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
-from collections import defaultdict
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN Builder v4.1 (Fast Zero-Loss GB Complete Edition)
+# UKBus BODS + TNDS + NaPTAN Builder v4.2 (curl Keepalive + Pipelined Edition)
 # - Primary source: DfT BODS GTFS (all UK or regional feed)
-# - Backfill source: Traveline National Dataset (TNDS) via FTP + DfT NaPTAN CSV
-# - Zero-loss byte pre-screening skips already-covered BODS XMLs in ~0.1ms
+# - Backfill source: Traveline National Dataset (TNDS) via curl FTP + DfT NaPTAN
+# - Uses curl with TCP keepalive (--keepalive-time 20), resume (-C -), stall
+#   detection, and 2-worker pipelined prefetching so Azure/GitHub NAT never
+#   drops idle FTP control channels ([Errno 104] Connection reset by peer).
+# - Zero-loss byte pre-screening skips already-covered BODS XMLs in ~0.1ms.
 # - 7-day independent UK schedule (Europe/London), per-stop exact times,
 #   mid-route starts, short workings, special detour variants, bank holidays,
 #   and school ServicedOrganisations calendars.
@@ -36,8 +42,12 @@ TNDS_HOST = os.environ.get("TNDS_HOST", "ftp.tnds.basemap.co.uk").strip()
 TNDS_USER = os.environ.get("TNDS_USER", "").strip()
 TNDS_PASS = os.environ.get("TNDS_PASS", "").strip()
 
-# All 11 GB TNDS regional archives (England regions + Scotland + Wales)
-TNDS_REGION_CODES = ["NW", "Y", "NE", "WM", "EM", "EA", "SE", "SW", "L", "W", "S"]
+# Priority order: North West (Bolton / Vision Bus 925), Scotland, Wales first,
+# then remaining English regions (all 11 GB TNDS regional archives included).
+TNDS_REGION_CODES = ["NW", "S", "W", "WM", "Y", "NE", "EM", "EA", "SE", "SW", "L"]
+
+# Soft budget (22 mins) so GitHub Actions (30m timeout) always completes & deploys cleanly
+TIME_BUDGET_SECS = 22 * 60
 
 OUT_DIR = Path("_site/data")
 ROUTES_DIR = OUT_DIR / "routes"
@@ -181,7 +191,7 @@ def fetch_uk_bank_holidays(date_objs):
     tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
     target_isos = {d.isoformat() for d, _, _ in date_objs}
     try:
-        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.1"})
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.2"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
@@ -231,7 +241,7 @@ def download_naptan_stops():
     t0 = time.monotonic()
     try:
         print(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
-        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.1"})
+        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.2"})
         with urllib.request.urlopen(req, timeout=120) as resp, open(csv_path, "wb") as f:
             while True:
                 chunk = resp.read(1024 * 1024)
@@ -422,7 +432,10 @@ def build_direction_dict(dir_id, main_seq, main_headsign, trips_records, stops_l
 
         # Pack sorted departures for this stop
         t_entries = []
-        for (dep_m, s_dest_i), d_mask in sorted(stop_departures[i].items(), key=lambda x: (x[0][0], -1 if x[0][1] is None else x[0][1])):
+        for (dep_m, s_dest_i), d_mask in sorted(
+            stop_departures[i].items(),
+            key=lambda x: (x[0][0], -1 if x[0][1] is None else x[0][1]),
+        ):
             if s_dest_i is None:
                 t_entries.append([dep_m, d_mask])
             else:
@@ -465,12 +478,10 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
     if not pattern_map:
         return None, []
 
-    # Score candidate main patterns: prefer high weekly frequency + full length
     def main_score(item):
         seq, info = item
         runs = info["runs"]
         length = len(seq)
-        # Prefer full-length frequent patterns over tiny 2-stop short workings
         return (runs * math.sqrt(max(1, length)), length, runs)
 
     sorted_pats = sorted(pattern_map.items(), key=main_score, reverse=True)
@@ -502,7 +513,7 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
                 main_trips.append((sub_map, times_list, mask, seq[-1]))
             continue
 
-        # Check near-identical corridor (>=85% stops in main_set): fold shared stops into main
+        # Near-identical corridor (>=85% stops in main_set): fold shared stops into main
         overlap = sum(1 for s in seq if s in main_set)
         if len(seq) >= 2 and (overlap / len(seq)) >= 0.85:
             main_pos = {s: idx for idx, s in enumerate(main_seq)}
@@ -539,11 +550,9 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
             break
         if info["runs"] <= 0 and len(variants_out) >= 1:
             continue
-        # Skip if subsequence of an already chosen variant
         if any(align_subpattern_to_main(seq, prev_seq) is not None for prev_seq in used_var_seqs):
             continue
 
-        # Pick a distinctive stop name that is NOT on the main route
         distinct_stops = [stops_list[s][1] for s in seq if s not in main_set]
         variant_stop = distinct_stops[len(distinct_stops) // 2] if distinct_stops else ""
 
@@ -552,7 +561,6 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
         for times_list, mask in info["trips"]:
             var_trips.append((full_map, times_list, mask, seq[-1]))
 
-        # Also absorb any remaining subsequences of this variant
         for o_seq, o_info in remaining:
             if o_seq == seq:
                 continue
@@ -598,7 +606,6 @@ def write_route_artifacts(
     if not all_dirs:
         return False
 
-    # Strip internal weeklyRuns field before serialization
     all_coords = []
     min_lat, max_lat = 90.0, -90.0
     min_lng, max_lng = 180.0, -180.0
@@ -860,7 +867,6 @@ def evaluate_txc_7day_mask(
     Compute the exact 7-bit active day mask (Mon=bit0 .. Sun=bit6) for a
     TransXChange VehicleJourney across the next 7 UK dates.
     """
-    # Merge service-level and journey-level operating profiles
     dow_mask = 0b0011111
     if svc_prof and svc_prof["dow_mask"] is not None:
         dow_mask = svc_prof["dow_mask"]
@@ -887,7 +893,6 @@ def evaluate_txc_7day_mask(
 
         runs = (dow_mask & bit) != 0
 
-        # ServicedOrganisation checks (school term working days / holidays)
         if runs and so_op_work:
             defined_ranges = []
             for org_id in so_op_work:
@@ -914,7 +919,6 @@ def evaluate_txc_7day_mask(
                     runs = False
                     break
 
-        # Bank holiday checks
         iso = d.isoformat()
         day_bh_tags = bh_tags_map.get(iso)
         if day_bh_tags:
@@ -923,7 +927,6 @@ def evaluate_txc_7day_mask(
             if bh_op and (bh_op & day_bh_tags):
                 runs = True
 
-        # Special days override everything
         if special_non_op and date_in_ranges(d, special_non_op):
             runs = False
         if special_op and date_in_ranges(d, special_op):
@@ -957,7 +960,6 @@ def split_undirected_patterns(pattern_map, stops_list):
             dir0[seq] = pdata
             continue
 
-        # Check relative ordering of shared stops first
         shared_positions = [ref_pos[s] for s in seq if s in ref_pos]
         if len(shared_positions) >= 2:
             inc = sum(1 for i in range(len(shared_positions) - 1) if shared_positions[i + 1] > shared_positions[i])
@@ -965,11 +967,10 @@ def split_undirected_patterns(pattern_map, stops_list):
             if dec > inc:
                 dir1[seq] = pdata
                 continue
-            elif inc > dec:
+            if inc > dec:
                 dir0[seq] = pdata
                 continue
 
-        # Fallback: compare start/end geographic proximity to ref_start/ref_end
         st_s = stops_list[seq[0]]
         st_e = stops_list[seq[-1]]
         same_score = (
@@ -1010,7 +1011,6 @@ def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
     if not norm_lines:
         return True
 
-    # Fast path: if any line number does not exist in BODS at all, parse immediately
     for norm_ln in norm_lines:
         if norm_ln not in bods_line_stops:
             return True
@@ -1102,7 +1102,11 @@ def parse_tnds_xml_bytes(
                 common = _child_text(ch, "CommonName")
                 loc = _child_text(ch, "LocalityName")
                 ind = _child_text(ch, "Indicator")
-                name = f"{loc}, {common}" if (loc and common and loc.lower() not in common.lower()) else (common or loc)
+                name = (
+                    f"{loc}, {common}"
+                    if (loc and common and loc.lower() not in common.lower())
+                    else (common or loc)
+                )
                 lat = lng = None
                 loc_el = _find_child(ch, "Location")
                 if loc_el is not None:
@@ -1205,10 +1209,8 @@ def parse_tnds_xml_bytes(
         op_period = _find_child(svc, "OperatingPeriod")
         op_start = parse_iso_date(_child_text(op_period, "StartDate")) if op_period is not None else None
         op_end = parse_iso_date(_child_text(op_period, "EndDate")) if op_period is not None else None
-        # Skip clearly expired historical services (ended more than 14 days ago)
         if op_end and op_end < (today - datetime.timedelta(days=14)):
             continue
-        # Skip far-future services starting more than 14 days from now
         if op_start and op_start > (today + datetime.timedelta(days=14)):
             continue
 
@@ -1276,8 +1278,6 @@ def parse_tnds_xml_bytes(
     if vj_root is None:
         return []
 
-    # First collect all journeys grouped by (service_code, line_name)
-    # Handle VehicleJourneyRef inheritance (some VJs reference another VJ's JourneyPatternRef)
     vj_jp_lookup = {}
     vj_list = list(_iter_children(vj_root, "VehicleJourney"))
     for vj in vj_list:
@@ -1286,7 +1286,7 @@ def parse_tnds_xml_bytes(
         if vj_code and jpr:
             vj_jp_lookup[vj_code] = jpr
 
-    grouped = {}  # (svc_code, line_name) -> {raw_dir_id: {seq_tuple: {"headsign": ..., "trips": [], "runs": 0}}}
+    grouped = {}
     grouped_stop_atcos = defaultdict(set)
 
     for vj in vj_list:
@@ -1315,7 +1315,6 @@ def parse_tnds_xml_bytes(
         if dep_m is None:
             continue
 
-        # Parse optional VehicleJourneyTimingLink overrides
         vj_run_override = {}
         for vjtl in _iter_children(vj, "VehicleJourneyTimingLink"):
             jptl_ref = _child_text(vjtl, "JourneyPatternTimingLinkRef")
@@ -1324,7 +1323,6 @@ def parse_tnds_xml_bytes(
                 if rt:
                     vj_run_override[jptl_ref] = parse_iso_duration_secs(rt)
 
-        # Build sequence of stops + cumulative timing offsets (in seconds)
         raw_stops = []
         cum_secs = []
         cur_sec = 0
@@ -1348,7 +1346,6 @@ def parse_tnds_xml_bytes(
         if len(raw_stops) < 2:
             continue
 
-        # Resolve ATCO codes to indexed stops with coordinates
         seq_indices = []
         valid_offsets_min = []
         for idx_s, atco in enumerate(raw_stops):
@@ -1375,7 +1372,6 @@ def parse_tnds_xml_bytes(
             bh_tags_map,
         )
 
-        # Support <Frequency> repeating journeys
         dep_starts = [dep_m]
         freq_el = _find_child(vj, "Frequency")
         if freq_el is not None:
@@ -1440,7 +1436,6 @@ def parse_tnds_xml_bytes(
                 for seq_t, pd in by_dir[-1].items():
                     dirs_map[0].setdefault(seq_t, pd)
         else:
-            # Combine all patterns and check if reverse direction is embedded
             combined = {}
             for d_k in sorted(by_dir.keys()):
                 for seq_t, pd in by_dir[d_k].items():
@@ -1466,41 +1461,152 @@ def parse_tnds_xml_bytes(
     return extracted
 
 
-def connect_tnds_ftp():
-    ftp = ftplib.FTP()
-    ftp.connect(TNDS_HOST, 21, timeout=60)
-    ftp.login(TNDS_USER, TNDS_PASS)
-    ftp.set_pasv(True)
-    return ftp
+# ==============================================================================
+# ROCK-SOLID TNDS FTP DISCOVERY & CURL DOWNLOADER (KEEPALIVE + RESUME)
+# ==============================================================================
 
-
-def find_tnds_region_files(ftp):
+def discover_tnds_region_files():
     """
-    Locate regional zip files (NW.zip, S.zip, W.zip, etc.) on TNDS FTP,
-    checking both root '/' and standard version subdirectories (e.g. TNDSV2.5).
+    Quickly list available regional zip files on TNDS FTP (usually <1s), then
+    close the control session immediately. Falls back to root <CODE>.zip paths.
     """
     found = {}
     search_dirs = ["", "TNDSV2.5", "TXC2.5", "TNDS", "TXC2.1"]
     target_set = {f"{c}.ZIP": c for c in TNDS_REGION_CODES}
 
-    for sdir in search_dirs:
-        try:
-            entries = ftp.nlst(sdir) if sdir else ftp.nlst()
-        except Exception:
-            continue
-        for entry in entries:
-            base = entry.rstrip("/").rsplit("/", 1)[-1].upper()
-            if base in target_set:
-                code = target_set[base]
-                if code not in found:
-                    found[code] = entry
-        if len(found) >= 5:
-            break
+    ftp = None
+    try:
+        print(f"Listing TNDS FTP archives on {TNDS_HOST} ...")
+        ftp = ftplib.FTP()
+        ftp.connect(TNDS_HOST, 21, timeout=30)
+        ftp.login(TNDS_USER, TNDS_PASS)
+        ftp.set_pasv(True)
+        for sdir in search_dirs:
+            try:
+                entries = ftp.nlst(sdir) if sdir else ftp.nlst()
+            except Exception:
+                continue
+            for entry in entries:
+                base = entry.rstrip("/").rsplit("/", 1)[-1].upper()
+                if base in target_set:
+                    code = target_set[base]
+                    if code not in found:
+                        found[code] = entry
+            if len(found) >= 5:
+                break
+    except Exception as exc:
+        print(f"Warning: TNDS FTP directory listing failed ({exc}); falling back to default root filenames.")
+    finally:
+        if ftp is not None:
+            try:
+                ftp.quit()
+            except Exception:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
 
+    if not found:
+        found = {c: f"{c}.zip" for c in TNDS_REGION_CODES}
+    print(f"Resolved {len(found)} TNDS regional archives: {sorted(found.keys())}")
     return found
 
 
+def _curl_config_escape(value):
+    return str(value).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def download_tnds_archive_curl(region_code, remote_path):
+    """
+    Download a single TNDS regional archive via system `curl` with:
+    - TCP keepalive every 20s (prevents Azure/GitHub NAT 4-min idle drops)
+    - Passive FTP without EPSV (avoids firewall hangs)
+    - Automatic resume (-C -) on transient disconnects
+    - Stall detection (--speed-limit 2048 --speed-time 45)
+    - Credentials passed securely via stdin (-K -) so they never appear in args
+    """
+    local_zip = Path(f"tnds_{region_code}.zip")
+    clean_remote = remote_path.lstrip("/")
+    quoted_remote = urllib.parse.quote(clean_remote, safe="/")
+    ftp_url = f"ftp://{TNDS_HOST}/{quoted_remote}"
+    cfg_input = f'user = "{_curl_config_escape(TNDS_USER)}:{_curl_config_escape(TNDS_PASS)}"\n'
+
+    t_start = time.monotonic()
+    use_resume = False
+
+    for attempt in range(1, 5):
+        if not use_resume:
+            local_zip.unlink(missing_ok=True)
+
+        can_resume = use_resume and local_zip.exists() and local_zip.stat().st_size > 0
+        cmd = [
+            "curl",
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--ftp-pasv",
+            "--disable-epsv",
+            "--keepalive-time", "20",
+            "--connect-timeout", "30",
+            "--speed-limit", "2048",
+            "--speed-time", "45",
+            "--max-time", "300",
+            "-K", "-",
+            "-o", str(local_zip),
+        ]
+        if can_resume:
+            cmd.extend(["-C", "-"])
+        cmd.append(ftp_url)
+
+        action = "resuming" if can_resume else "downloading"
+        print(f"TNDS {region_code}: {action} {clean_remote} (attempt {attempt}/4) ...")
+
+        try:
+            res = subprocess.run(
+                cmd,
+                input=cfg_input,
+                text=True,
+                capture_output=True,
+                timeout=330,
+            )
+            if res.returncode == 0 and local_zip.exists() and local_zip.stat().st_size > 100:
+                if zipfile.is_zipfile(local_zip):
+                    mb = local_zip.stat().st_size / (1024 * 1024)
+                    dt = time.monotonic() - t_start
+                    speed = mb / max(0.1, dt)
+                    print(f"TNDS {region_code}: downloaded {mb:.1f} MB in {dt:.1f}s ({speed:.2f} MB/s)")
+                    return local_zip
+                print(
+                    f"Warning: TNDS {region_code} failed zip integrity check on attempt {attempt}; retrying fresh."
+                )
+                use_resume = False
+            else:
+                err_lines = [ln.strip() for ln in (res.stderr or "").splitlines() if ln.strip()]
+                short_err = err_lines[-1] if err_lines else f"curl exit code {res.returncode}"
+                if TNDS_PASS:
+                    short_err = short_err.replace(TNDS_PASS, "***")
+                print(f"Warning: TNDS {region_code} attempt {attempt} failed: {short_err}")
+                # curl 33/36 = server rejected byte-range resume -> retry clean
+                if res.returncode in (33, 36):
+                    use_resume = False
+                elif local_zip.exists() and local_zip.stat().st_size > 0:
+                    use_resume = True
+        except subprocess.TimeoutExpired:
+            print(f"Warning: TNDS {region_code} attempt {attempt} timed out after 330s")
+            use_resume = local_zip.exists() and local_zip.stat().st_size > 0
+        except Exception as exc:
+            print(f"Warning: TNDS {region_code} attempt {attempt} error: {exc}")
+            use_resume = False
+
+        if attempt < 4:
+            time.sleep(2 * attempt)
+
+    local_zip.unlink(missing_ok=True)
+    return None
+
+
 def merge_tnds_backfill(
+    pipeline_start,
     today,
     today_str,
     date_objs,
@@ -1517,129 +1623,130 @@ def merge_tnds_backfill(
 
     bank_hol_tags_by_region = fetch_uk_bank_holidays(date_objs)
     naptan_stops = download_naptan_stops()
+    region_files = discover_tnds_region_files()
+
+    target_regions = [
+        (code, region_files[code])
+        for code in TNDS_REGION_CODES
+        if code in region_files
+    ]
+    if not target_regions:
+        del naptan_stops
+        gc.collect()
+        return 0, 0
 
     tnds_written = 0
     tnds_variants = 0
 
-    try:
-        print(f"Connecting to TNDS FTP ({TNDS_HOST}) ...")
-        ftp = connect_tnds_ftp()
-        region_files = find_tnds_region_files(ftp)
-        print(f"Found {len(region_files)} TNDS regional archives: {sorted(region_files.keys())}")
-    except Exception as exc:
-        print(f"Warning: Could not connect to TNDS FTP ({exc}); continuing with BODS only.")
-        return 0, 0
+    # Pipeline: 2 background curl workers prefetch upcoming regions while main thread parses
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = deque()
+        next_submit = 0
 
-    for region_code in TNDS_REGION_CODES:
-        remote_path = region_files.get(region_code)
-        if not remote_path:
-            continue
+        while next_submit < len(target_regions) and len(pending) < 2:
+            rc, rp = target_regions[next_submit]
+            pending.append((rc, pool.submit(download_tnds_archive_curl, rc, rp)))
+            next_submit += 1
 
-        local_zip = Path(f"tnds_{region_code}.zip")
-        downloaded = False
-        t_dl = time.monotonic()
-        for attempt in range(2):
+        while pending:
+            region_code, fut = pending.popleft()
+            local_zip = None
             try:
-                if attempt > 0:
-                    try:
-                        ftp.quit()
-                    except Exception:
-                        pass
-                    ftp = connect_tnds_ftp()
-                print(f"Downloading TNDS {region_code} ({remote_path}) ...")
-                with open(local_zip, "wb") as f:
-                    ftp.retrbinary(f"RETR {remote_path}", f.write, blocksize=262144)
-                downloaded = True
-                break
+                local_zip = fut.result()
             except Exception as exc:
-                print(f"Warning: TNDS {region_code} download attempt {attempt + 1} failed: {exc}")
+                print(f"Warning: TNDS {region_code} download worker raised error: {exc}")
 
-        if not downloaded:
-            local_zip.unlink(missing_ok=True)
-            continue
-
-        zip_mb = local_zip.stat().st_size / (1024 * 1024)
-        print(f"TNDS {region_code}: downloaded {zip_mb:.1f} MB in {time.monotonic() - t_dl:.1f}s")
-
-        reg_routes = 0
-        skipped_fast = 0
-        parsed_xml = 0
-        t_reg = time.monotonic()
-        try:
-            with zipfile.ZipFile(local_zip, "r") as zf:
-                xml_names = [n for n in zf.namelist() if n.lower().endswith(".xml")]
-                total_xml = len(xml_names)
-                for idx_x, xname in enumerate(xml_names, 1):
-                    try:
-                        xml_bytes = zf.read(xname)
-                    except Exception:
-                        continue
-                    if not fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
-                        skipped_fast += 1
-                        continue
-                    parsed_xml += 1
-                    extracted = parse_tnds_xml_bytes(
-                        xml_bytes,
-                        region_code,
-                        today,
-                        date_objs,
-                        bank_hol_tags_by_region,
-                        bods_line_stops,
-                        stops_list,
-                        stop_id_to_idx,
-                        naptan_stops,
+            # Immediately queue next download while we parse this archive (within time budget)
+            elapsed = time.monotonic() - pipeline_start
+            if next_submit < len(target_regions):
+                if elapsed < TIME_BUDGET_SECS:
+                    nrc, nrp = target_regions[next_submit]
+                    pending.append((nrc, pool.submit(download_tnds_archive_curl, nrc, nrp)))
+                    next_submit += 1
+                else:
+                    print(
+                        f"Time budget reached ({elapsed:.0f}s); finishing queued downloads "
+                        f"and proceeding to deploy safely."
                     )
-                    for rinfo in extracted:
-                        main_dirs = []
-                        var_dirs = []
-                        for d_id in sorted(rinfo["dirs_map"].keys()):
-                            pmap = rinfo["dirs_map"][d_id]
-                            if not pmap:
-                                continue
-                            m_dir, v_dirs = cluster_direction_patterns(d_id, pmap, stops_list)
-                            if m_dir:
-                                main_dirs.append(m_dir)
-                            var_dirs.extend(v_dirs)
+                    next_submit = len(target_regions)
 
-                        var_dirs.sort(key=lambda d: (d["dirId"], -d.get("weeklyRuns", 0)))
-                        ok = write_route_artifacts(
-                            "tnds",
-                            rinfo["raw_id"],
-                            rinfo["number"],
-                            rinfo["operator"],
-                            main_dirs,
-                            var_dirs,
-                            today_str,
-                            used_clean_ids,
-                            route_summaries,
-                            prefix_index_records,
-                            bods_line_stops=bods_line_stops,
+            if not local_zip or not local_zip.exists():
+                continue
+
+            reg_routes = 0
+            skipped_fast = 0
+            parsed_xml = 0
+            t_reg = time.monotonic()
+            try:
+                with zipfile.ZipFile(local_zip, "r") as zf:
+                    xml_names = [n for n in zf.namelist() if n.lower().endswith(".xml")]
+                    total_xml = len(xml_names)
+                    for idx_x, xname in enumerate(xml_names, 1):
+                        try:
+                            xml_bytes = zf.read(xname)
+                        except Exception:
+                            continue
+                        if not fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
+                            skipped_fast += 1
+                            continue
+                        parsed_xml += 1
+                        extracted = parse_tnds_xml_bytes(
+                            xml_bytes,
+                            region_code,
+                            today,
+                            date_objs,
+                            bank_hol_tags_by_region,
+                            bods_line_stops,
+                            stops_list,
+                            stop_id_to_idx,
+                            naptan_stops,
                         )
-                        if ok:
-                            tnds_written += 1
-                            tnds_variants += len(var_dirs)
-                            reg_routes += 1
-                    if idx_x % 1500 == 0:
-                        print(
-                            f"  TNDS {region_code}: {idx_x}/{total_xml} XMLs "
-                            f"(fast-skipped {skipped_fast}, parsed {parsed_xml}, +{reg_routes} routes)"
-                        )
-        except Exception as exc:
-            print(f"Warning: Failed reading TNDS {region_code} archive: {exc}")
-        finally:
-            local_zip.unlink(missing_ok=True)
-            gc.collect()
+                        for rinfo in extracted:
+                            main_dirs = []
+                            var_dirs = []
+                            for d_id in sorted(rinfo["dirs_map"].keys()):
+                                pmap = rinfo["dirs_map"][d_id]
+                                if not pmap:
+                                    continue
+                                m_dir, v_dirs = cluster_direction_patterns(d_id, pmap, stops_list)
+                                if m_dir:
+                                    main_dirs.append(m_dir)
+                                var_dirs.extend(v_dirs)
 
-        print(
-            f"TNDS {region_code}: {skipped_fast + parsed_xml} XMLs "
-            f"(fast-skipped {skipped_fast}, parsed {parsed_xml}) -> "
-            f"merged +{reg_routes} missing routes ({time.monotonic() - t_reg:.1f}s)"
-        )
+                            var_dirs.sort(key=lambda d: (d["dirId"], -d.get("weeklyRuns", 0)))
+                            ok = write_route_artifacts(
+                                "tnds",
+                                rinfo["raw_id"],
+                                rinfo["number"],
+                                rinfo["operator"],
+                                main_dirs,
+                                var_dirs,
+                                today_str,
+                                used_clean_ids,
+                                route_summaries,
+                                prefix_index_records,
+                                bods_line_stops=bods_line_stops,
+                            )
+                            if ok:
+                                tnds_written += 1
+                                tnds_variants += len(var_dirs)
+                                reg_routes += 1
+                        if idx_x % 1500 == 0:
+                            print(
+                                f"  TNDS {region_code}: {idx_x}/{total_xml} XMLs "
+                                f"(fast-skipped {skipped_fast}, parsed {parsed_xml}, +{reg_routes} routes)"
+                            )
+            except Exception as exc:
+                print(f"Warning: Failed reading TNDS {region_code} archive: {exc}")
+            finally:
+                local_zip.unlink(missing_ok=True)
+                gc.collect()
 
-    try:
-        ftp.quit()
-    except Exception:
-        pass
+            print(
+                f"TNDS {region_code}: {skipped_fast + parsed_xml} XMLs "
+                f"(fast-skipped {skipped_fast}, parsed {parsed_xml}) -> "
+                f"merged +{reg_routes} missing routes ({time.monotonic() - t_reg:.1f}s)"
+            )
 
     del naptan_stops
     gc.collect()
@@ -1665,7 +1772,7 @@ def main():
     zip_path = Path("bods_gtfs.zip")
     t_bods_dl = time.monotonic()
     print(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.1"})
+    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.2"})
     with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
         while True:
             chunk = resp.read(1024 * 1024)
@@ -1982,6 +2089,7 @@ def main():
 
     # 9. Merge missing GB routes (incl. Vision Bus 925, Scotland, Wales) from TNDS FTP
     tnds_written, tnds_variants = merge_tnds_backfill(
+        t_all,
         today,
         today_str,
         date_objs,
