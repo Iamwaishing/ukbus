@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
@@ -41,6 +41,7 @@ jobs:
           TNDS_HOST: "ftp.tnds.basemap.co.uk"
           TNDS_USER: ${{ secrets.TNDS_USER }}
           TNDS_PASS: ${{ secrets.TNDS_PASS }}
+          TNDS_MAX_WORKERS: "6"
         run: |
           mkdir -p _site
           cp index.html _site/index.html
