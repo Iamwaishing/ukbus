@@ -749,6 +749,11 @@
         bods_ghost_filter_desc: '自動過濾超過 15 分鐘無更新嘅過期車位',
         bods_7day_desc: '每日自動同步 7 日獨立時間表（含紅日、中途起載與特別繞道）',
         bods_updated_date: '資料日期',
+        bods_tnds_regions_label: 'TNDS 補齊覆蓋',
+        bods_tnds_complete: '11/11 區完整',
+        bods_tnds_partial: '區已載入',
+        bods_tnds_missing: '未完成',
+        bods_tnds_sources_label: '路線來源分佈',
         variant_main: '常規主線',
         variant_via_prefix: '特別經 ',
         variant_to_prefix: '特別往 ',
@@ -877,6 +882,11 @@
         bods_ghost_filter_desc: 'Auto-filters stale ghost buses older than 15 mins',
         bods_7day_desc: 'Daily 7-day independent schedules (incl. holidays, short workings & detours)',
         bods_updated_date: 'Schedule Date',
+        bods_tnds_regions_label: 'TNDS Backfill Coverage',
+        bods_tnds_complete: '11/11 Regions',
+        bods_tnds_partial: 'regions loaded',
+        bods_tnds_missing: 'Skipped',
+        bods_tnds_sources_label: 'Route Sources',
         variant_main: 'Main Route',
         variant_via_prefix: 'Special via ',
         variant_to_prefix: 'Special to ',
@@ -1888,17 +1898,17 @@
           state.bodsConnected = true;
           const badge = document.getElementById('header-bods-badge');
           if (badge) badge.classList.remove('hidden');
-
-          if (state.nearbyLiveVehicles.length > 0) {
-            state.nearbyLiveVehicles = state.nearbyLiveVehicles.map(item => attachMatchedRouteToVehicle(item));
-          }
-
-          // Non-blocking fetch of 7-day schedule metadata (generatedDate, variantsCount)
+          // Non-blocking fetch of 7-day schedule metadata (generatedDate, variantsCount, TNDS regions)
           fetch(`${BODS_CONFIG.dataBaseUrl}/meta.json`, { cache: 'no-cache' })
             .then(r => (r.ok ? r.json() : null))
             .then(meta => {
               if (meta) {
                 state.bodsMeta = meta;
+                const badgeEl = document.getElementById('header-bods-badge');
+                const tndsDone = Array.isArray(meta.tndsRegionsCompleted) ? meta.tndsRegionsCompleted : [];
+                if (badgeEl && tndsDone.length > 0) {
+                  badgeEl.textContent = `BODS+TNDS`;
+                }
                 if (!state.activeRouteId && state.activeTab === 'settings') {
                   renderPanel({ preserveScroll: true });
                 }
@@ -3857,6 +3867,50 @@
         ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-extrabold">LIVE</span>`
         : `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold">DEMO</span>`;
 
+      let tndsCoverageHtml = '';
+      if (state.bodsConnected && state.bodsMeta) {
+        const meta = state.bodsMeta;
+        const doneList = Array.isArray(meta.tndsRegionsCompleted) ? meta.tndsRegionsCompleted : [];
+        const failList = Array.isArray(meta.tndsRegionsFailed) ? meta.tndsRegionsFailed : [];
+        const totalRegions = Math.max(11, doneList.length + failList.length);
+        const isAllComplete = doneList.length >= 11 && failList.length === 0;
+        const bodsCnt = typeof meta.bodsRoutes === 'number' ? meta.bodsRoutes : null;
+        const tndsCnt = typeof meta.tndsRoutes === 'number' ? meta.tndsRoutes : null;
+
+        if (doneList.length > 0 || tndsCnt !== null) {
+          const regionBadgeClass = isAllComplete
+            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+          const regionStatusText = isAllComplete
+            ? `${t('bods_tnds_complete')} ✓`
+            : `${doneList.length}/${totalRegions} ${t('bods_tnds_partial')}`;
+
+          const doneChips = doneList.map(code =>
+            `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">${escapeHtml(code)}</span>`
+          ).join('');
+          const failChips = failList.map(code =>
+            `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">${escapeHtml(code)} ✕</span>`
+          ).join('');
+
+          tndsCoverageHtml = `
+            <div class="theme-muted p-3 rounded-xl border space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200">${escapeHtml(t('bods_tnds_regions_label'))}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${regionBadgeClass}">${escapeHtml(regionStatusText)}</span>
+              </div>
+              ${bodsCnt !== null && tndsCnt !== null ? `
+                <div class="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                  <span>${escapeHtml(t('bods_tnds_sources_label'))}</span>
+                  <span class="font-bold">BODS ${bodsCnt.toLocaleString()} + TNDS +${tndsCnt.toLocaleString()}</span>
+                </div>` : ''}
+              ${(doneChips || failChips) ? `
+                <div class="flex flex-wrap gap-1 pt-0.5">
+                  ${doneChips}${failChips}
+                </div>` : ''}
+            </div>`;
+        }
+      }
+
       return `
         <div data-scroll-area class="flex-1 overflow-y-auto px-4 pb-6 space-y-4 max-w-2xl mx-auto w-full">
           <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-3">${escapeHtml(t('tab_settings'))}</h1>
@@ -3880,6 +3934,7 @@
                 <div class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1 truncate">workers.dev ✓</div>
               </div>
             </div>
+            ${tndsCoverageHtml}
             <div class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
               ${escapeHtml(t('bods_7day_desc'))}
               ${state.bodsMeta && state.bodsMeta.generatedDate ? ` · ${escapeHtml(t('bods_updated_date'))} ${escapeHtml(formatMetaDate(state.bodsMeta.generatedDate))}` : ''}
