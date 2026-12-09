@@ -10,7 +10,7 @@ on:
       - '.github/workflows/update-bods.yml'
   workflow_dispatch:
   schedule:
-    - cron: '30 3 * * 1'
+    - cron: '30 3 * * *'
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
 
       - name: Build UKBus BODS Data
         env:
-          BODS_FEED: "all"
+          BODS_FEED: "north_west"
         run: |
           mkdir -p _site
           cp index.html _site/index.html
