@@ -34,9 +34,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build UKBus BODS Data
+      - name: Build UKBus BODS + TNDS Data
         env:
           BODS_FEED: "all"
+          TNDS_HOST: "ftp.tnds.basemap.co.uk"
+          TNDS_USER: ${{ secrets.TNDS_USER }}
+          TNDS_PASS: ${{ secrets.TNDS_PASS }}
         run: |
           mkdir -p _site
           cp index.html _site/index.html
