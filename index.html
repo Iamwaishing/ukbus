@@ -747,6 +747,13 @@
         bods_routes_indexed: '已建立 Numpad 前綴索引路線',
         bods_worker_label: '實時 GPS 中轉站',
         bods_ghost_filter_desc: '自動過濾超過 15 分鐘無更新嘅過期車位',
+        bods_7day_desc: '每日自動同步 7 日獨立時間表（含紅日、中途起載與特別繞道）',
+        bods_updated_date: '資料日期',
+        variant_main: '常規主線',
+        variant_via_prefix: '特別經 ',
+        variant_to_prefix: '特別往 ',
+        variant_generic: '特別班次',
+        has_variants_tag: '含特別班次',
         live_buses_on_route: '架實時巴士行駛中',
         live_buses_none: '暫無實時車位（可能收車中）',
         live_buses_loading: '搜尋實時車位中...',
@@ -868,6 +875,13 @@
         bods_routes_indexed: 'Numpad Prefix-Indexed Routes',
         bods_worker_label: 'Live GPS Proxy',
         bods_ghost_filter_desc: 'Auto-filters stale ghost buses older than 15 mins',
+        bods_7day_desc: 'Daily 7-day independent schedules (incl. holidays, short workings & detours)',
+        bods_updated_date: 'Schedule Date',
+        variant_main: 'Main Route',
+        variant_via_prefix: 'Special via ',
+        variant_to_prefix: 'Special to ',
+        variant_generic: 'Special',
+        has_variants_tag: 'Incl. Special',
         live_buses_on_route: 'live bus(es) active',
         live_buses_none: 'No active GPS buses right now',
         live_buses_loading: 'Fetching live GPS...',
@@ -1549,6 +1563,7 @@
       userManuallySelectedStop: false,
 
       bodsConnected: false,
+      bodsMeta: null,
       bodsRoutesSummary: buildSummaryFromFallback(FALLBACK_UK_ROUTES),
       routeDetailsCache: initialDetailsCache,
       savedPrefetching: {},
@@ -1878,6 +1893,19 @@
             state.nearbyLiveVehicles = state.nearbyLiveVehicles.map(item => attachMatchedRouteToVehicle(item));
           }
 
+          // Non-blocking fetch of 7-day schedule metadata (generatedDate, variantsCount)
+          fetch(`${BODS_CONFIG.dataBaseUrl}/meta.json`, { cache: 'no-cache' })
+            .then(r => (r.ok ? r.json() : null))
+            .then(meta => {
+              if (meta) {
+                state.bodsMeta = meta;
+                if (!state.activeRouteId && state.activeTab === 'settings') {
+                  renderPanel({ preserveScroll: true });
+                }
+              }
+            })
+            .catch(() => {});
+
           prefetchSavedRoutes();
           renderPanel({ preserveScroll: true });
         }
@@ -2189,6 +2217,23 @@
       return 'wk';
     }
 
+    // Convert JS getDay() (0=Sun, 1=Mon..6=Sat) to Python weekday() (0=Mon..6=Sun)
+    function jsWdToPyWd(jsWd) {
+      return (jsWd + 6) % 7;
+    }
+
+    function formatPyWeekdayShort(pyWd) {
+      const zh = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
+      const en = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      return (state.prefs.lang === 'zh-HK' ? zh : en)[pyWd] || '';
+    }
+
+    function formatMetaDate(yyyymmdd) {
+      const s = String(yyyymmdd || '');
+      if (s.length !== 8) return s;
+      return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    }
+
     function formatMinsTo24h(totalMins) {
       const m = ((totalMins % 1440) + 1440) % 1440;
       const hh = String(Math.floor(m / 60)).padStart(2, '0');
@@ -2208,6 +2253,25 @@
       return null;
     }
 
+    function findNextFirstBusFromStopT(tEntries, todayPyWd) {
+      if (!Array.isArray(tEntries) || tEntries.length === 0) return null;
+      for (let ahead = 1; ahead <= 7; ahead++) {
+        const targetPyWd = (todayPyWd + ahead) % 7;
+        const bit = 1 << targetPyWd;
+        let earliest = Infinity;
+        for (const entry of tEntries) {
+          if ((entry[1] & bit) !== 0 && entry[0] < earliest) {
+            earliest = entry[0];
+          }
+        }
+        if (earliest < Infinity) {
+          const timeStr = formatMinsTo24h(earliest);
+          return ahead === 1 ? timeStr : `${formatPyWeekdayShort(targetPyWd)} ${timeStr}`;
+        }
+      }
+      return null;
+    }
+
     function computeLiveGpsEstimatesForStop(route, dirIdx, stop) {
       const cache = state.liveVehiclesByRoute[route.id];
       if (!cache || !cache.vehicles || cache.vehicles.length === 0) return [];
@@ -2218,7 +2282,14 @@
       if (stopIndex < 0) return [];
 
       const dirHeadLower = (dir.headsign || '').toLowerCase();
-      const otherDir = route.directions[dirIdx === 0 ? 1 : 0];
+      let otherDir = null;
+      if (dir.dirId !== undefined) {
+        otherDir = route.directions.find(d => !d.isVariant && d.dirId !== dir.dirId)
+          || route.directions.find(d => d.dirId !== dir.dirId)
+          || null;
+      } else {
+        otherDir = route.directions[dirIdx === 0 ? 1 : 0] || null;
+      }
       const otherHeadLower = otherDir ? (otherDir.headsign || '').toLowerCase() : '';
 
       const estimates = [];
@@ -2292,7 +2363,62 @@
       let status = 'ok';
       let nextFirstBus = null;
 
-      if (dir.sched && (Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun))) {
+      if (Array.isArray(stop.t)) {
+        // v2 exact per-stop 7-day independent schedule: [depMins, dowMask] or [depMins, dowMask, shortDestIdx]
+        const todayPyWd = jsWdToPyWd(wd);
+        const todayBit = 1 << todayPyWd;
+        const yestBit = 1 << ((todayPyWd + 6) % 7);
+        const shortDests = Array.isArray(dir.shortDests) ? dir.shortDests : [];
+
+        const candidates = [];
+        let hasTodayService = false;
+
+        for (const entry of stop.t) {
+          const depM = entry[0];
+          const mask = entry[1];
+          const shortDest = (entry.length >= 3 && shortDests[entry[2]]) ? shortDests[entry[2]] : '';
+
+          if ((mask & yestBit) !== 0 && depM >= 1440) {
+            const diff = (depM - 1440) - minsOfDay;
+            if (diff >= 0 && diff <= 240) {
+              candidates.push({ mins: diff, shortDest });
+            }
+          }
+
+          if ((mask & todayBit) !== 0) {
+            hasTodayService = true;
+            const diff = depM - minsOfDay;
+            if (diff >= 0) {
+              candidates.push({ mins: diff, shortDest });
+            }
+          }
+        }
+
+        candidates.sort((a, b) => a.mins - b.mins || (a.shortDest ? 1 : 0) - (b.shortDest ? 1 : 0));
+        const seenKeys = new Set();
+        const uniqueUpcoming = [];
+        for (const c of candidates) {
+          const k = `${c.mins}__${c.shortDest}`;
+          if (!seenKeys.has(k)) {
+            seenKeys.add(k);
+            uniqueUpcoming.push(c);
+            if (uniqueUpcoming.length >= 5) break;
+          }
+        }
+
+        schedDepartures = uniqueUpcoming.map(item => ({
+          mins: item.mins,
+          arrivalDate: new Date(nowMs + item.mins * 60000),
+          isLive: false,
+          source: 'sched',
+          shortDest: item.shortDest
+        }));
+
+        if (schedDepartures.length === 0) {
+          status = hasTodayService ? 'last_bus_departed' : 'no_service_today';
+          nextFirstBus = findNextFirstBusFromStopT(stop.t, todayPyWd);
+        }
+      } else if (dir.sched && (Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun))) {
         const todayKey = dayKeyForWeekday(wd);
         const yestKey = dayKeyForWeekday((wd + 6) % 7);
 
@@ -3088,10 +3214,16 @@
       let bestDir = 0;
       const vDest = (v.destination || '').toLowerCase();
       if (vDest && route.directions && route.directions.length > 1) {
-        const d0 = (route.directions[0].headsign || '').toLowerCase();
-        const d1 = (route.directions[1].headsign || '').toLowerCase();
+        const mainDirs = route.directions
+          .map((d, i) => ({ d, i }))
+          .filter(x => !x.d.isVariant);
+        const pair = mainDirs.length >= 2 ? mainDirs : [{ d: route.directions[0], i: 0 }, { d: route.directions[1], i: 1 }];
+        const d0 = (pair[0].d.headsign || '').toLowerCase();
+        const d1 = (pair[1].d.headsign || '').toLowerCase();
         if (d1.includes(vDest.slice(0, 6)) && !d0.includes(vDest.slice(0, 6))) {
-          bestDir = 1;
+          bestDir = pair[1].i;
+        } else {
+          bestDir = pair[0].i;
         }
       }
 
@@ -3142,11 +3274,55 @@
       const route = getRouteById(state.activeRouteId);
       if (!route || !route.directions || route.directions.length < 2) return;
 
-      state.directionIdx = (state.directionIdx + 1) % route.directions.length;
+      const currentDir = route.directions[state.directionIdx] || route.directions[0];
+      const mainIndices = route.directions
+        .map((d, i) => (!d.isVariant ? i : -1))
+        .filter(i => i >= 0);
+
+      let nextIdx = (state.directionIdx + 1) % route.directions.length;
+      if (mainIndices.length >= 2) {
+        if (currentDir && currentDir.dirId !== undefined) {
+          const oppMain = mainIndices.find(i => route.directions[i].dirId !== currentDir.dirId);
+          nextIdx = oppMain !== undefined ? oppMain : mainIndices[(mainIndices.indexOf(state.directionIdx) + 1) % mainIndices.length];
+        } else {
+          const pos = mainIndices.indexOf(state.directionIdx);
+          nextIdx = mainIndices[(pos + 1) % mainIndices.length];
+        }
+      }
+
+      state.directionIdx = nextIdx;
       state.userManuallySelectedStop = false;
       const dir = route.directions[state.directionIdx];
       const nearest = findNearestStop(dir ? dir.stops : []);
       state.selectedStopId = nearest ? nearest.id : null;
+
+      updateChromeUI();
+      renderPanel({ preserveScroll: false });
+      centerSelectedStopInList(state.selectedStopId, false);
+      if (map) {
+        renderRouteOnMap(route, state.directionIdx, true);
+      }
+    }
+
+    function selectDirectionVariant(dirIdx) {
+      const route = getRouteById(state.activeRouteId);
+      if (!route || !route.directions || !route.directions[dirIdx]) return;
+      if (state.directionIdx === dirIdx) return;
+
+      const prevStopId = state.selectedStopId;
+      state.directionIdx = dirIdx;
+      const dir = route.directions[dirIdx];
+      const stops = dir.stops || [];
+
+      // Keep the same stop selected if this special variant also serves it; otherwise snap to nearest stop
+      const sameStop = prevStopId ? stops.find(s => s.id === prevStopId) : null;
+      if (sameStop) {
+        state.selectedStopId = sameStop.id;
+      } else {
+        state.userManuallySelectedStop = false;
+        const nearest = findNearestStop(stops);
+        state.selectedStopId = nearest ? nearest.id : (stops[0] ? stops[0].id : null);
+      }
 
       updateChromeUI();
       renderPanel({ preserveScroll: false });
@@ -3445,9 +3621,9 @@
             <div class="flex items-center gap-1 text-sm font-bold text-slate-900 dark:text-white truncate">
               <span class="text-xs font-semibold text-slate-400 shrink-0">${escapeHtml(t('towards'))}</span>
               <span class="truncate">${escapeHtml(r.out || r.in || r.operator)}</span>
-            </div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-              ${escapeHtml(r.operator)}
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
+              <span class="truncate">${escapeHtml(r.operator)}</span>
+              ${r.variants > 0 ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md accent-soft-bg accent-text text-[9px] font-bold">${escapeHtml(t('has_variants_tag'))}</span>` : ''}
             </div>
           </div>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
@@ -3606,7 +3782,10 @@
               const badge = first.isLive
                 ? `<span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"><span class="live-dot w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${escapeHtml(t('live_badge'))}</span>`
                 : `<span class="text-[10px] font-semibold text-slate-400">${escapeHtml(t('sched_badge'))}</span>`;
-              rightEtaHtml = `${renderEtaDisplayHtml(first)}<div class="mt-0.5 text-right">${badge}</div>`;
+              const shortTag = first.shortDest
+                ? `<div class="text-[10px] font-bold text-amber-600 dark:text-amber-400 truncate max-w-[130px]">${escapeHtml(t('short_working'))} ${escapeHtml(first.shortDest)}</div>`
+                : '';
+              rightEtaHtml = `${renderEtaDisplayHtml(first)}<div class="mt-0.5 text-right">${badge}</div>${shortTag}`;
             } else {
               rightEtaHtml = renderNoServiceHtml(res, true);
             }
@@ -3700,6 +3879,10 @@
                 <div class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1 truncate">workers.dev ✓</div>
               </div>
             </div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              ${escapeHtml(t('bods_7day_desc'))}
+              ${state.bodsMeta && state.bodsMeta.generatedDate ? ` · ${escapeHtml(t('bods_updated_date'))} ${escapeHtml(formatMetaDate(state.bodsMeta.generatedDate))}` : ''}
+            </div>
             <div class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(t('bods_ghost_filter_desc'))}</div>
           </div>
 
@@ -3789,7 +3972,47 @@
       }
 
       const dir = route.directions[state.directionIdx] || route.directions[0];
-      const canFlip = route.directions && route.directions.length > 1;
+      const mainIndices = (route.directions || [])
+        .map((d, i) => (!d.isVariant ? i : -1))
+        .filter(i => i >= 0);
+      const hasAnyVariants = (route.directions || []).some(d => d.isVariant);
+      const canFlip = mainIndices.length >= 2 || (!hasAnyVariants && route.directions && route.directions.length > 1);
+
+      // Build subtle special-variant switcher ONLY when this travel direction has special detour variants
+      let variantSwitcherHtml = '';
+      if (hasAnyVariants && dir && dir.dirId !== undefined) {
+        const sameDirEntries = route.directions
+          .map((d, i) => ({ d, i }))
+          .filter(x => x.d.dirId === dir.dirId);
+        if (sameDirEntries.length > 1) {
+          const mainForDir = sameDirEntries.find(x => !x.d.isVariant) || sameDirEntries[0];
+          let specialCounter = 0;
+          const pills = sameDirEntries.map(({ d, i }) => {
+            const active = i === state.directionIdx;
+            let label = t('variant_main');
+            if (d.isVariant) {
+              specialCounter += 1;
+              if (d.variantStop) {
+                label = `${t('variant_via_prefix')}${d.variantStop}`;
+              } else if (mainForDir && d.headsign && d.headsign.toLowerCase() !== (mainForDir.d.headsign || '').toLowerCase()) {
+                label = `${t('variant_to_prefix')}${d.headsign}`;
+              } else {
+                label = `${t('variant_generic')} ${specialCounter}`;
+              }
+            }
+            return `
+              <button type="button" onclick="selectDirectionVariant(${i})"
+                      class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition active:scale-95 ${active ? 'accent-bg border-transparent shadow-sm' : 'theme-muted-btn text-slate-600 dark:text-slate-300'}">
+                ${escapeHtml(label)}
+              </button>`;
+          }).join('');
+          variantSwitcherHtml = `
+            <div data-region-bar class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+              ${pills}
+            </div>`;
+        }
+      }
+
       const liveState = state.liveVehiclesByRoute[route.id];
       const liveCount = liveState && liveState.vehicles ? liveState.vehicles.length : 0;
 
@@ -3819,13 +4042,14 @@
               const vehLabel = dep.vehicleRef ? formatVehicleLabel(dep.vehicleRef) : '';
               return `
                 <div class="flex items-center justify-between py-1.5 ${i > 0 ? 'border-t theme-border' : ''}">
-                  <div class="flex items-center gap-1.5 min-w-0">
+                  <div class="flex items-center gap-1.5 min-w-0 flex-1">
                     ${dep.isLive
                       ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0">
                            <span class="live-dot w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                            ${escapeHtml(t('live_gps_badge'))}
                          </span>`
                       : `<span class="px-2 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 text-[10px] font-bold shrink-0">${escapeHtml(t('sched_badge'))}</span>`}
+                    ${dep.shortDest ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold truncate">${escapeHtml(t('short_working'))} ${escapeHtml(dep.shortDest)}</span>` : ''}
                     ${vehLabel ? `<span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">${escapeHtml(vehLabel)}</span>` : ''}
                   </div>
                   <div class="shrink-0 pl-2">${renderEtaDisplayHtml(dep)}</div>
@@ -3886,6 +4110,8 @@
                   <span>${escapeHtml(t('flip_dir'))}</span>
                 </button>` : ''}
             </div>
+
+            ${variantSwitcherHtml}
 
             <div class="flex items-center justify-between gap-2 pt-0.5">
               ${livePillHtml}
