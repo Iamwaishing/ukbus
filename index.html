@@ -15,8 +15,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
 
   <!-- Open-Source Map Library: Leaflet (Pure OpenStreetMap — Zero API Key / Zero Account) -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'" crossorigin="" />
+  <noscript><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" /></noscript>
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -704,7 +705,6 @@
         region_bristol: '布里斯托',
         region_other_uk: '其他英國地區',
         towards: '往',
-        via: '經',
         flip_dir: '來回反轉',
         stops_count: '個車站',
         live_badge: '實時',
@@ -717,9 +717,6 @@
         eta_mode_countdown: '只睇倒數',
         eta_mode_time: '只睇時間',
         eta_mode_label: '到站時間顯示模式',
-        eta_mode_both_full: '同時顯示倒數與時間',
-        eta_mode_countdown_full: '只顯示倒數分鐘',
-        eta_mode_time_full: '只顯示到站時間',
         lang_label: '介面語言 (Language)',
         theme_label: '外觀模式',
         theme_auto: '跟隨系統',
@@ -788,7 +785,6 @@
         toast_located: '已更新至你附近位置',
         toast_loc_denied: '未授權定位，繼續顯示預設地區',
         short_working: '短途往',
-        tfl_live_tag: 'TfL 實時連線',
         refresh_eta: '更新實時',
         last_bus_departed: '尾班車已過',
         no_service_now: '暫無班次',
@@ -834,7 +830,6 @@
         region_bristol: 'Bristol',
         region_other_uk: 'Other UK',
         towards: 'Towards',
-        via: 'via',
         flip_dir: 'Reverse',
         stops_count: 'stops',
         live_badge: 'Live',
@@ -847,9 +842,6 @@
         eta_mode_countdown: 'Min Only',
         eta_mode_time: 'Time Only',
         eta_mode_label: 'ETA Display Mode',
-        eta_mode_both_full: 'Countdown & Arrival Time',
-        eta_mode_countdown_full: 'Countdown Minutes Only',
-        eta_mode_time_full: 'Arrival Time Only (24h)',
         lang_label: 'Interface Language',
         theme_label: 'Appearance',
         theme_auto: 'System',
@@ -918,7 +910,6 @@
         toast_located: 'Updated to your GPS location',
         toast_loc_denied: 'Location unavailable, keeping default area',
         short_working: 'Short to',
-        tfl_live_tag: 'TfL Live API',
         refresh_eta: 'Refresh Live',
         last_bus_departed: 'Last bus departed',
         no_service_now: 'No service',
@@ -1189,8 +1180,7 @@
      */
     const FALLBACK_UK_ROUTES = [
       {
-        id: 'gm-534', number: '534', region: 'manchester', subregion: 'bolton',
-        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
+        id: 'ldn-8', number: '8', region: 'london', operator: 'Transport for London', color: '#DC241F', textColor: '#FFFFFF',
         directions: [
           {
             headsign: 'Oldhams Estate Terminus', via: 'Market Place, Halliwell, Astley Bridge, Broad O\'th Lane', headwayMins: 15,
@@ -1537,7 +1527,6 @@
           operator: r.operator,
           color: r.color,
           textColor: r.textColor,
-          tflLineId: r.tflLineId || '',
           out: r.directions[0] ? r.directions[0].headsign : '',
           in: r.directions[1] ? r.directions[1].headsign : '',
           bbox: allStops.length ? [minLat, minLng, maxLat, maxLng] : null
@@ -1545,8 +1534,32 @@
       });
     }
 
+    /**
+     * Build O(1) lookup Maps for route number and route ID to avoid O(N*M) scans
+     * when matching nearby live GPS vehicles against all UK routes.
+     */
+    function buildRouteLookupIndexes(summaryList) {
+      const byNumber = new Map();
+      const byId = new Map();
+      for (const r of (summaryList || [])) {
+        if (!r || !r.id) continue;
+        byId.set(r.id, r);
+        const key = String(r.number || '').trim().toUpperCase();
+        if (!key) continue;
+        let bucket = byNumber.get(key);
+        if (!bucket) {
+          bucket = [];
+          byNumber.set(key, bucket);
+        }
+        bucket.push(r);
+      }
+      return { byNumber, byId };
+    }
+
     const initialDetailsCache = {};
     FALLBACK_UK_ROUTES.forEach(r => { initialDetailsCache[r.id] = r; });
+    const initialSummary = buildSummaryFromFallback(FALLBACK_UK_ROUTES);
+    const initialIndexes = buildRouteLookupIndexes(initialSummary);
 
     const state = {
       prefs: loadStorage('ukbus_prefs_v2', DEFAULT_PREFS),
@@ -1566,7 +1579,9 @@
 
       bodsConnected: false,
       bodsMeta: null,
-      bodsRoutesSummary: buildSummaryFromFallback(FALLBACK_UK_ROUTES),
+      bodsRoutesSummary: initialSummary,
+      routesByNumber: initialIndexes.byNumber,
+      routeSummaryById: initialIndexes.byId,
       routeDetailsCache: initialDetailsCache,
       savedPrefetching: {},
       availableRegions: ['all', 'bolton', 'manchester', 'london'],
@@ -1576,7 +1591,6 @@
       nearbyLiveLoading: false,
       nearbyLiveFetchedAt: 0,
       nearbyLiveError: false,
-      tflLiveCache: {},
 
       etaTickTimer: null,
       livePollTimer: null,
@@ -1815,7 +1829,7 @@
     }
 
     function getRouteSummaryById(routeId) {
-      return state.bodsRoutesSummary.find(r => r.id === routeId) || null;
+      return state.routeSummaryById.get(routeId) || null;
     }
 
     /**
@@ -1853,28 +1867,24 @@
 
     async function bootstrapBodsData() {
       try {
-        const [prefixRes, summaryRes] = await Promise.all([
-          fetch(`${BODS_CONFIG.dataBaseUrl}/prefix_index.json`, { cache: 'no-cache' }),
-          fetch(`${BODS_CONFIG.dataBaseUrl}/routes_summary.json`, { cache: 'no-cache' })
-        ]);
+        const summaryRes = await fetch(`${BODS_CONFIG.dataBaseUrl}/routes_summary.json`, { cache: 'no-cache' });
 
-        if (!prefixRes.ok || !summaryRes.ok) {
+        if (!summaryRes.ok) {
           throw new Error('Static BODS JSON not present on this host');
         }
 
-        const [prefixData, summaryData] = await Promise.all([
-          prefixRes.json(),
-          summaryRes.json()
-        ]);
-
-        if (Array.isArray(prefixData) && prefixData.length > 0) {
-          RoutePrefixIndex.build(prefixData);
-        }
+        const summaryData = await summaryRes.json();
 
         if (Array.isArray(summaryData) && summaryData.length > 0) {
+          RoutePrefixIndex.build(summaryData);
+
           state.bodsRoutesSummary = summaryData
             .slice()
             .sort(naturalRouteSort);
+
+          const indexes = buildRouteLookupIndexes(state.bodsRoutesSummary);
+          state.routesByNumber = indexes.byNumber;
+          state.routeSummaryById = indexes.byId;
 
           const present = new Set(['all']);
           state.bodsRoutesSummary.forEach(r => {
@@ -1922,9 +1932,6 @@
       const res = await fetch(`${BODS_CONFIG.dataBaseUrl}/routes/${encodeURIComponent(routeId)}.json`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.region === 'london' && !data.tflLineId) {
-        data.tflLineId = data.number;
-      }
       state.routeDetailsCache[routeId] = data;
       return data;
     }
@@ -1956,9 +1963,7 @@
       const lineNum = String(vehicle.lineRef || '').trim().toUpperCase();
       if (!lineNum) return null;
 
-      const candidates = state.bodsRoutesSummary.filter(
-        r => String(r.number || '').trim().toUpperCase() === lineNum
-      );
+      const candidates = state.routesByNumber.get(lineNum) || [];
       if (candidates.length === 0) return null;
       if (candidates.length === 1) return candidates[0];
 
@@ -2171,7 +2176,6 @@
     function startRouteLivePolling(route) {
       stopRouteLivePolling();
       fetchLiveBusesForRoute(route, true);
-      if (route.tflLineId) tryFetchTfLLive(route);
       state.livePollTimer = setInterval(() => {
         if (state.activeRouteId === route.id && !document.hidden) {
           fetchLiveBusesForRoute(route, true);
@@ -3248,7 +3252,6 @@
       const route = getRouteById(state.activeRouteId);
       if (route) {
         fetchLiveBusesForRoute(route, true);
-        if (route.tflLineId) tryFetchTfLLive(route);
       }
       renderPanel({ preserveScroll: true });
       showToast(t('refresh_eta'));
