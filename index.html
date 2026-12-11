@@ -791,8 +791,8 @@
         no_service_today: '今日暫無班次',
         next_first_bus: '頭班車',
         nearby_live_title: '附近實時巴士',
-        nearby_live_gps_sub: '只顯示你附近 5km 內實時 GPS 巴士（每條線只顯示最近一班）',
-        nearby_live_default_sub: '預設顯示 Bolton 附近實時 GPS 巴士（每線最近一班）',
+        nearby_live_gps_sub: '只顯示你附近 5km 內實時 GPS 巴士（每條線去／返各顯示最近一班）',
+        nearby_live_default_sub: '預設顯示 Bolton 附近實時 GPS 巴士（去／返各最近一班）',
         nearby_locating_gps: '正在取得你的 GPS 定位...',
         nearby_live_empty_title: '附近暫無實時行駛中嘅巴士',
         nearby_live_empty_desc: '可能已過尾班車時間，或附近路段暫未有巴士傳送實時 GPS 訊號。',
@@ -916,8 +916,8 @@
         no_service_today: 'No service today',
         next_first_bus: 'First bus',
         nearby_live_title: 'Nearby Live Buses',
-        nearby_live_gps_sub: 'Active live GPS buses within 5km (closest bus per route only)',
-        nearby_live_default_sub: 'Live GPS buses near Bolton (closest bus per route only)',
+        nearby_live_gps_sub: 'Active live GPS buses within 5km (closest bus per direction)',
+        nearby_live_default_sub: 'Live GPS buses near Bolton (closest bus per direction)',
         nearby_locating_gps: 'Acquiring your GPS location...',
         nearby_live_empty_title: 'No Live GPS Buses Nearby',
         nearby_live_empty_desc: 'Last buses may have departed or no vehicles are sending live GPS signals nearby.',
@@ -2052,9 +2052,45 @@
           if (distKm > 5.0) continue;
 
           const enriched = attachMatchedRouteToVehicle({ ...v, distKm });
-          const prev = bestByLine.get(lineNum);
+
+          // Match static out/in headsigns first, then SIRI-VM direction, to split outbound/inbound cleanly
+          const rawDir = String(enriched.direction || '').trim().toLowerCase();
+          const vDest = String(enriched.destination || '').trim().toLowerCase();
+          const outH = String(enriched.matchedOut || '').trim().toLowerCase();
+          const inH = String(enriched.matchedIn || '').trim().toLowerCase();
+          let dirBucket = 'out';
+          let dirHint = 0;
+
+          if (vDest && outH && inH && outH !== inH) {
+            const kDest = vDest.slice(0, 6);
+            const mOut = outH.includes(kDest) || vDest.includes(outH.slice(0, 6));
+            const mIn = inH.includes(kDest) || vDest.includes(inH.slice(0, 6));
+            if (mOut && !mIn) {
+              dirBucket = 'out';
+              dirHint = 0;
+            } else if (mIn && !mOut) {
+              dirBucket = 'in';
+              dirHint = 1;
+            } else if (rawDir === 'inbound' || rawDir === 'in' || rawDir === '1' || rawDir === 'anticlockwise') {
+              dirBucket = 'in';
+              dirHint = 1;
+            }
+          } else if (rawDir === 'inbound' || rawDir === 'in' || rawDir === '1' || rawDir === 'anticlockwise') {
+            dirBucket = 'in';
+            dirHint = 1;
+          } else if (rawDir === 'outbound' || rawDir === 'out' || rawDir === '0' || rawDir === 'clockwise') {
+            dirBucket = 'out';
+            dirHint = 0;
+          } else if (vDest) {
+            dirBucket = 'dest:' + vDest.replace(/[^a-z0-9]/g, '').slice(0, 12);
+            dirHint = null;
+          }
+
+          enriched.dirHint = dirHint;
+          const groupKey = `${lineNum}__${dirBucket}`;
+          const prev = bestByLine.get(groupKey);
           if (!prev || distKm < prev.distKm - 0.02 || (Math.abs(distKm - prev.distKm) <= 0.02 && v.ageSec < prev.ageSec)) {
-            bestByLine.set(lineNum, enriched);
+            bestByLine.set(groupKey, enriched);
           }
         }
 
@@ -3215,15 +3251,19 @@
       }
 
       let bestDir = 0;
-      const vDest = (v.destination || '').toLowerCase();
-      if (vDest && route.directions && route.directions.length > 1) {
+      if (route.directions && route.directions.length > 1) {
         const mainDirs = route.directions
           .map((d, i) => ({ d, i }))
           .filter(x => !x.d.isVariant);
         const pair = mainDirs.length >= 2 ? mainDirs : [{ d: route.directions[0], i: 0 }, { d: route.directions[1], i: 1 }];
+        const vDest = (v.destination || '').toLowerCase();
         const d0 = (pair[0].d.headsign || '').toLowerCase();
         const d1 = (pair[1].d.headsign || '').toLowerCase();
-        if (d1.includes(vDest.slice(0, 6)) && !d0.includes(vDest.slice(0, 6))) {
+        if (vDest && d1.includes(vDest.slice(0, 6)) && !d0.includes(vDest.slice(0, 6))) {
+          bestDir = pair[1].i;
+        } else if (vDest && d0.includes(vDest.slice(0, 6)) && !d1.includes(vDest.slice(0, 6))) {
+          bestDir = pair[0].i;
+        } else if (v.dirHint === 1 && pair[1]) {
           bestDir = pair[1].i;
         } else {
           bestDir = pair[0].i;
@@ -3514,7 +3554,7 @@
           </div>`;
       } else {
         const cards = vehicles.map((v, idx) => {
-          const dest = v.destination || v.matchedOut || v.matchedOperator;
+          const dest = v.destination || (v.dirHint === 1 ? (v.matchedIn || v.matchedOut) : (v.matchedOut || v.matchedIn)) || v.matchedOperator;
           const vehLabel = formatVehicleLabel(v.vehicleRef);
           return `
             <button type="button" onclick="openNearbyVehicle(${idx})"
@@ -3590,8 +3630,17 @@
 
       const total = filtered.length;
       const slice = filtered.slice(0, BODS_CONFIG.maxRenderedRoutes);
-      const cards = slice.map(r => `
-        <button type="button" onclick="openRoute('${escapeHtml(r.id)}', 0)"
+      const cardItems = [];
+      for (const r of slice) {
+        const outHead = (r.out || '').trim();
+        const inHead = (r.in || '').trim();
+        cardItems.push({ r, dirIdx: 0, headsign: outHead || inHead || r.operator });
+        if (outHead && inHead && inHead.toLowerCase() !== outHead.toLowerCase()) {
+          cardItems.push({ r, dirIdx: 1, headsign: inHead });
+        }
+      }
+      const cards = cardItems.map(({ r, dirIdx, headsign }) => `
+        <button type="button" onclick="openRoute('${escapeHtml(r.id)}', ${dirIdx})"
                 class="theme-card theme-card-interactive w-full text-left p-3 rounded-2xl border shadow-sm flex items-center gap-3 active:scale-[0.99] transition">
           <div class="shrink-0 min-w-[56px] h-10 px-2.5 rounded-xl flex items-center justify-center font-extrabold text-sm tracking-tight shadow-sm"
                style="background:${escapeHtml(r.color)};color:${escapeHtml(r.textColor)};">
@@ -3600,7 +3649,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1 text-sm font-bold text-slate-900 dark:text-white truncate">
               <span class="text-xs font-semibold text-slate-400 shrink-0">${escapeHtml(t('towards'))}</span>
-              <span class="truncate">${escapeHtml(r.out || r.in || r.operator)}</span>
+              <span class="truncate">${escapeHtml(headsign)}</span>
             </div>
             <div class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
               <span class="truncate">${escapeHtml(r.operator)}</span>
