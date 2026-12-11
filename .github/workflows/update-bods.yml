@@ -128,11 +128,15 @@ jobs:
           path: _site/data
           key: ukbus-bods-data-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Copy latest index.html into _site
+      - name: Copy latest index.html & stamp PWA version
         run: |
           mkdir -p _site
-          cp index.html _site/index.html
-          ls -lh _site/index.html _site/data/routes_summary.json _site/data/prefix_index.json
+          SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+          APP_VER="${SHORT_SHA}-${GITHUB_RUN_NUMBER}"
+          sed "s/__APP_VERSION__/${APP_VER}/g" index.html > _site/index.html
+          printf '{"version":"%s","builtAt":"%s"}\n' "$APP_VER" "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" > _site/version.json
+          echo "Stamped PWA version: ${APP_VER}"
+          ls -lh _site/index.html _site/version.json _site/data/routes_summary.json _site/data/prefix_index.json
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
