@@ -547,6 +547,76 @@
       defaultLocation: { lat: 53.5780, lng: -2.4290 } // Bolton Town Centre
     };
 
+    // Stamped automatically by GitHub Actions on deploy; stays untouched in local preview
+    const APP_VERSION = '__APP_VERSION__';
+    const IS_STAMPED_BUILD = APP_VERSION !== ('__' + 'APP_VERSION' + '__');
+    let appUpdateChecking = false;
+    let lastAppUpdateCheckAt = 0;
+
+    /**
+     * Check ./version.json (bypassing cache) so iOS Home-Screen PWAs automatically
+     * pick up new index.html deploys on launch or resume from background.
+     */
+    async function checkForAppUpdate(manual = false) {
+      if (appUpdateChecking) return;
+      if (!window.location.protocol.startsWith('http')) {
+        if (manual) showToast(t('toast_update_check_failed'));
+        return;
+      }
+      if (!manual && !IS_STAMPED_BUILD) return;
+
+      const now = Date.now();
+      if (!manual && (now - lastAppUpdateCheckAt) < 30000) return;
+
+      appUpdateChecking = true;
+      lastAppUpdateCheckAt = now;
+      if (manual) showToast(t('toast_checking_update'));
+
+      try {
+        const res = await fetch(`./version.json?t=${now}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const remoteVer = String((data && data.version) || '').trim();
+        if (!remoteVer) throw new Error('Empty version');
+
+        const hasUpdate = IS_STAMPED_BUILD ? (remoteVer !== APP_VERSION) : false;
+        if (hasUpdate) {
+          // Guard against reload loops if CDN edge briefly serves stale HTML
+          let recentlyReloadedSame = false;
+          try {
+            const prevVer = sessionStorage.getItem('ukbus_reloaded_ver');
+            const prevAt = Number(sessionStorage.getItem('ukbus_reloaded_at') || 0);
+            if (!manual && prevVer === remoteVer && (now - prevAt) < 30000) {
+              recentlyReloadedSame = true;
+            }
+          } catch {}
+
+          if (!recentlyReloadedSame) {
+            try {
+              sessionStorage.setItem('ukbus_reloaded_ver', remoteVer);
+              sessionStorage.setItem('ukbus_reloaded_at', String(now));
+            } catch {}
+            showToast(t('toast_update_found'));
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('v', remoteVer);
+            setTimeout(() => {
+              window.location.replace(nextUrl.toString());
+            }, manual ? 450 : 250);
+            return;
+          }
+        }
+
+        if (manual) {
+          const verTag = IS_STAMPED_BUILD ? ` (${APP_VERSION})` : '';
+          showToast(`${t('toast_up_to_date')}${verTag}`);
+        }
+      } catch (err) {
+        if (manual) showToast(t('toast_update_check_failed'));
+      } finally {
+        appUpdateChecking = false;
+      }
+    }
+
     /**
      * 1. STRICT PAGE ZOOM GUARD
      */
@@ -812,6 +882,13 @@
         ind_arrival: '落客站',
         ind_departure: '上客站',
         ind_entrance: '入口',
+        app_version_label: '應用程式版本',
+        app_version_local: '預覽版',
+        check_update_btn: '檢查更新',
+        toast_checking_update: '正在檢查更新...',
+        toast_update_found: '發現新版本，正在自動更新...',
+        toast_up_to_date: '已經係最新版本',
+        toast_update_check_failed: '暫時無法檢查更新，請稍後再試',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
@@ -937,6 +1014,13 @@
         ind_arrival: 'Arrival Stop',
         ind_departure: 'Departure Stop',
         ind_entrance: 'Entrance',
+        app_version_label: 'App Version',
+        app_version_local: 'Preview',
+        check_update_btn: 'Check Update',
+        toast_checking_update: 'Checking for updates...',
+        toast_update_found: 'New version found, updating...',
+        toast_up_to_date: 'Already on the latest version',
+        toast_update_check_failed: 'Could not check for updates',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
@@ -3977,17 +4061,17 @@
           </div>
 
           <!-- Pure OpenStreetMap Info + Night Filter -->
-          <div class="theme-card p-4 rounded-2xl border space-y-3">
-            <div class="text-xs font-extrabold text-slate-700 dark:text-slate-200">${escapeHtml(t('map_style_label'))}</div>
-            <div class="theme-muted p-3 rounded-xl border">
-              <div class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(t('osm_only_title'))}</div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(t('osm_only_desc'))}</div>
+          <!-- App Version & Manual Update Check -->
+          <div class="theme-card p-4 rounded-2xl border flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-slate-700 dark:text-slate-200">${escapeHtml(t('app_version_label'))}</div>
+              <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                ${escapeHtml(IS_STAMPED_BUILD ? APP_VERSION : t('app_version_local'))}
+              </div>
             </div>
-            <button type="button" onclick="toggleOsmDarkFilter()" class="w-full flex items-center justify-between py-1">
-              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(t('osm_dark_filter_label'))}</span>
-              <span class="w-11 h-6 rounded-full p-0.5 transition ${state.prefs.osmDarkFilter ? 'accent-bg' : 'bg-slate-300 dark:bg-slate-700'} flex items-center">
-                <span class="w-5 h-5 rounded-full bg-white shadow transform transition ${state.prefs.osmDarkFilter ? 'translate-x-5' : 'translate-x-0'}"></span>
-              </span>
+            <button type="button" onclick="checkForAppUpdate(true)"
+                    class="theme-muted-btn shrink-0 px-3.5 py-2 rounded-xl border text-xs font-bold accent-text active:scale-95 transition">
+              ↻ ${escapeHtml(t('check_update_btn'))}
             </button>
           </div>
 
@@ -4276,6 +4360,15 @@
       // Load BODS routes & Numpad prefix index in parallel with immediate startup GPS
       bootstrapBodsData();
       requestInitialGpsLocation();
+
+      // Auto-check for newer PWA frontend build on startup, resume & iOS bfcache restore
+      checkForAppUpdate(false);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkForAppUpdate(false);
+      });
+      window.addEventListener('pageshow', (e) => {
+        if (e.persisted) checkForAppUpdate(false);
+      });
 
       // Listen for OS light/dark theme switches when set to 'auto'
       if (window.matchMedia) {
