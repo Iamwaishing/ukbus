@@ -137,6 +137,23 @@ def normalize_line_key(line_num):
     return re.sub(r"\s+", "", str(line_num or "").strip().upper())
 
 
+NATURAL_SPLIT_RE = re.compile(r"(\d+)")
+
+
+def natural_route_sort_key(rec):
+    """Natural sort key matching frontend route ordering (1, 2, ..., 537, 537A, ..., X35)."""
+    num_s = str(rec.get("number", "")).strip()
+    m = re.match(r"^(\d+)", num_s)
+    has_leading_int = 0 if m else 1
+    leading_int = int(m.group(1)) if m else 0
+    parts = [
+        (0, int(tok)) if tok.isdigit() else (1, tok.lower())
+        for tok in NATURAL_SPLIT_RE.split(num_s)
+        if tok
+    ]
+    return (has_leading_int, leading_int, parts, str(rec.get("id", "")))
+
+
 def parse_time_to_mins(t_str):
     if not t_str:
         return None
@@ -686,6 +703,11 @@ def write_route_artifacts(
     out_head = main_dirs[0]["headsign"] if len(main_dirs) > 0 else all_dirs[0]["headsign"]
     in_head = main_dirs[1]["headsign"] if len(main_dirs) > 1 else ""
 
+    out_dir_id = main_dirs[0].get("dirId") if len(main_dirs) > 0 else None
+    in_dir_id = main_dirs[1].get("dirId") if len(main_dirs) > 1 else None
+    out_v = sum(1 for v in var_dirs if v.get("dirId") == out_dir_id) if out_dir_id is not None else 0
+    in_v = sum(1 for v in var_dirs if v.get("dirId") == in_dir_id) if in_dir_id is not None else 0
+
     route_summaries.append({
         "id": clean_id,
         "number": number,
@@ -698,6 +720,8 @@ def write_route_artifacts(
         "in": in_head,
         "bbox": [round(min_lat, 4), round(min_lng, 4), round(max_lat, 4), round(max_lng, 4)],
         "variants": len(var_dirs),
+        "outV": out_v,
+        "inV": in_v,
     })
 
     prefix_index_records.append({
@@ -2286,7 +2310,9 @@ def main():
     total_written = bods_written + tnds_written
     total_variants = bods_variants + tnds_variants
 
-    # 10. Write Prefix Index, Routes Summary & Metadata JSONs
+    # 10. Pre-sort Routes Summary on server, then write Prefix Index, Routes Summary & Metadata JSONs
+    route_summaries.sort(key=natural_route_sort_key)
+
     with open(OUT_DIR / "prefix_index.json", "w", encoding="utf-8") as f:
         json.dump(prefix_index_records, f, ensure_ascii=False, separators=(",", ":"))
 
