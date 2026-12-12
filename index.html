@@ -1962,9 +1962,11 @@
         if (Array.isArray(summaryData) && summaryData.length > 0) {
           RoutePrefixIndex.build(summaryData);
 
-          state.bodsRoutesSummary = summaryData
-            .slice()
-            .sort(naturalRouteSort);
+          // Skip client-side sorting when server has already pre-sorted routes_summary.json
+          const isPreSorted = typeof summaryData[0].outV === 'number';
+          state.bodsRoutesSummary = isPreSorted
+            ? summaryData
+            : summaryData.slice().sort(naturalRouteSort);
 
           const indexes = buildRouteLookupIndexes(state.bodsRoutesSummary);
           state.routesByNumber = indexes.byNumber;
@@ -3718,12 +3720,14 @@
       for (const r of slice) {
         const outHead = (r.out || '').trim();
         const inHead = (r.in || '').trim();
-        cardItems.push({ r, dirIdx: 0, headsign: outHead || inHead || r.operator });
+        const outHasVar = typeof r.outV === 'number' ? r.outV > 0 : r.variants > 0;
+        const inHasVar = typeof r.inV === 'number' ? r.inV > 0 : r.variants > 0;
+        cardItems.push({ r, dirIdx: 0, headsign: outHead || inHead || r.operator, hasVariants: outHasVar });
         if (outHead && inHead && inHead.toLowerCase() !== outHead.toLowerCase()) {
-          cardItems.push({ r, dirIdx: 1, headsign: inHead });
+          cardItems.push({ r, dirIdx: 1, headsign: inHead, hasVariants: inHasVar });
         }
       }
-      const cards = cardItems.map(({ r, dirIdx, headsign }) => `
+      const cards = cardItems.map(({ r, dirIdx, headsign, hasVariants }) => `
         <button type="button" onclick="openRoute('${escapeHtml(r.id)}', ${dirIdx})"
                 class="theme-card theme-card-interactive w-full text-left p-3 rounded-2xl border shadow-sm flex items-center gap-3 active:scale-[0.99] transition">
           <div class="shrink-0 min-w-[56px] h-10 px-2.5 rounded-xl flex items-center justify-center font-extrabold text-sm tracking-tight shadow-sm"
@@ -3737,7 +3741,7 @@
             </div>
             <div class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
               <span class="truncate">${escapeHtml(r.operator)}</span>
-              ${r.variants > 0 ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md accent-soft-bg accent-text text-[9px] font-bold">${escapeHtml(t('has_variants_tag'))}</span>` : ''}
+              ${hasVariants ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md accent-soft-bg accent-text text-[9px] font-bold">${escapeHtml(t('has_variants_tag'))}</span>` : ''}
             </div>
           </div>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
