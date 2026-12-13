@@ -825,6 +825,7 @@
         has_variants_tag: '含特別班次',
         live_buses_on_route: '架實時巴士行駛中',
         live_buses_none: '暫無實時車位（可能收車中）',
+        live_buses_variant_inactive: '暫無實時車位（非此特別班次服務時段）',
         live_buses_loading: '搜尋實時車位中...',
         bus_updated_sec: '秒前更新',
         bus_updated_min: '分鐘前更新',
@@ -957,6 +958,7 @@
         has_variants_tag: 'Incl. Special',
         live_buses_on_route: 'live bus(es) active',
         live_buses_none: 'No active GPS buses right now',
+        live_buses_variant_inactive: 'No live GPS (outside special variant hours)',
         live_buses_loading: 'Fetching live GPS...',
         bus_updated_sec: 's ago',
         bus_updated_min: 'm ago',
@@ -2397,11 +2399,70 @@
       return null;
     }
 
+    /**
+     * Check whether a special detour variant (`dir.isVariant`) actually has a
+     * scheduled trip operating within ±30 minutes of current London time.
+     * Prevents regular main-line live GPS buses from appearing on inactive special variants.
+     */
+    function isVariantActiveNow(dir, now = new Date()) {
+      if (!dir || !dir.isVariant) return true;
+      const stops = Array.isArray(dir.stops) ? dir.stops : [];
+      const { wd, minsOfDay } = getLondonTimeParts(now);
+      const bufferMins = 30;
+
+      // v2 exact per-stop 7-day independent schedule check (handles midnight wraparound)
+      let hasStopT = false;
+      const todayPyWd = jsWdToPyWd(wd);
+      const todayBit = 1 << todayPyWd;
+      const yestBit = 1 << ((todayPyWd + 6) % 7);
+      const tomBit = 1 << ((todayPyWd + 1) % 7);
+
+      for (const st of stops) {
+        if (!Array.isArray(st.t)) continue;
+        hasStopT = true;
+        for (const entry of st.t) {
+          const depM = entry[0];
+          const mask = entry[1];
+          if ((mask & todayBit) !== 0 && Math.abs(depM - minsOfDay) <= bufferMins) {
+            return true;
+          }
+          if ((mask & yestBit) !== 0 && Math.abs((depM - 1440) - minsOfDay) <= bufferMins) {
+            return true;
+          }
+          if ((mask & tomBit) !== 0 && Math.abs((depM + 1440) - minsOfDay) <= bufferMins) {
+            return true;
+          }
+        }
+      }
+      if (hasStopT) return false;
+
+      // Fallback for legacy dir.sched format
+      if (dir.sched) {
+        const maxOff = stops.reduce((mx, s) => Math.max(mx, s.offsetMins || 0), 0);
+        const todayList = Array.isArray(dir.sched[dayKeyForWeekday(wd)]) ? dir.sched[dayKeyForWeekday(wd)] : [];
+        for (const depM of todayList) {
+          if (minsOfDay >= depM - bufferMins && minsOfDay <= depM + maxOff + bufferMins) {
+            return true;
+          }
+        }
+        const yestList = Array.isArray(dir.sched[dayKeyForWeekday((wd + 6) % 7)]) ? dir.sched[dayKeyForWeekday((wd + 6) % 7)] : [];
+        for (const depM of yestList) {
+          if (minsOfDay >= (depM - 1440) - bufferMins && minsOfDay <= (depM + maxOff - 1440) + bufferMins) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      return true;
+    }
+
     function computeLiveGpsEstimatesForStop(route, dirIdx, stop) {
       const cache = state.liveVehiclesByRoute[route.id];
       if (!cache || !cache.vehicles || cache.vehicles.length === 0) return [];
       const dir = route.directions[dirIdx];
       if (!dir || !dir.stops || dir.stops.length === 0) return [];
+      if (!isVariantActiveNow(dir)) return [];
 
       const stopIndex = dir.stops.findIndex(s => s.id === stop.id);
       if (stopIndex < 0) return [];
@@ -2781,6 +2842,9 @@
     function renderLiveBusMarkersOnMap(route) {
       if (!map || !busLayerGroup || !route) return;
       busLayerGroup.clearLayers();
+
+      const activeDir = (route.directions && route.directions[state.directionIdx]) || (route.directions && route.directions[0]);
+      if (activeDir && !isVariantActiveNow(activeDir)) return;
 
       const cache = state.liveVehiclesByRoute[route.id];
       if (!cache || !cache.vehicles || cache.vehicles.length === 0) return;
@@ -4152,10 +4216,13 @@
       }
 
       const liveState = state.liveVehiclesByRoute[route.id];
-      const liveCount = liveState && liveState.vehicles ? liveState.vehicles.length : 0;
+      const variantActive = isVariantActiveNow(dir);
+      const liveCount = (variantActive && liveState && liveState.vehicles) ? liveState.vehicles.length : 0;
 
       let livePillHtml = '';
-      if (liveState && liveState.loading && liveCount === 0) {
+      if (!variantActive) {
+        livePillHtml = `<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('live_buses_variant_inactive'))}</span>`;
+      } else if (liveState && liveState.loading && liveCount === 0) {
         livePillHtml = `<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('live_buses_loading'))}</span>`;
       } else if (liveCount > 0) {
         livePillHtml = `
