@@ -359,6 +359,30 @@
     .tt-sheet-enter {
       animation: ttSheetSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
+
+    /* Top PWA Install Banner Collapse & iOS Guide Bounce */
+    .install-banner-wrap {
+      display: grid;
+      grid-template-rows: 1fr;
+      opacity: 1;
+      transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    .install-banner-wrap.is-dismissed {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .install-banner-inner {
+      overflow: hidden;
+      min-height: 0;
+    }
+    @keyframes pwaBounceDown {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(4px); }
+    }
+    .pwa-bounce-down {
+      animation: pwaBounceDown 1.4s ease-in-out infinite;
+    }
   </style>
 </head>
 
@@ -469,6 +493,53 @@
         </div>
       </header>
 
+      <!-- Top PWA Install Notification Banner (Mobile/Tablet Browser Only; Hidden in Standalone & Route View) -->
+      <div id="pwa-install-banner-wrap" class="hidden install-banner-wrap shrink-0 z-10">
+        <div class="install-banner-inner">
+          <div class="px-3.5 pt-2.5 pb-1 max-w-2xl mx-auto w-full">
+            <div onclick="handlePwaBannerClick()"
+                 role="button"
+                 tabindex="0"
+                 class="theme-card accent-border border rounded-2xl p-2.5 pl-3 shadow-sm flex items-center gap-2.5 cursor-pointer active:scale-[0.99] transition relative overflow-hidden">
+              <span class="absolute left-0 top-0 bottom-0 w-1 accent-bg"></span>
+
+              <div class="shrink-0 w-9 h-9 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15 ml-0.5" aria-hidden="true">
+                <svg viewBox="0 0 512 512" class="w-full h-full block">
+                  <rect width="512" height="512" fill="#C81422"/>
+                  <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" opacity="0.65"/>
+                  <path d="M212 114 A62 62 0 0 1 300 114" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
+                  <path d="M256 136 C187.5 136 132 191.5 132 260 C132 324 198 392 245 446 C251 453 261 453 267 446 C314 392 380 324 380 260 C380 191.5 324.5 136 256 136 Z" fill="#FFFFFF"/>
+                  <rect x="188" y="182" width="136" height="134" rx="26" fill="#B91C1C"/>
+                  <rect x="202" y="214" width="108" height="52" rx="12" fill="#FFFFFF"/>
+                  <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
+                  <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
+                </svg>
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <div id="pwa-banner-title" class="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                  加入主畫面，當 App 全螢幕使用
+                </div>
+                <div id="pwa-banner-sub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  撳呢度睇 3 步加入教學 · 秒開查實時巴士
+                </div>
+              </div>
+
+              <span id="pwa-banner-cta" class="shrink-0 px-2.5 py-1 rounded-lg accent-soft-bg accent-text text-[11px] font-extrabold">
+                教學
+              </span>
+
+              <button type="button"
+                      onclick="dismissPwaInstallBanner(event)"
+                      aria-label="Close"
+                      class="shrink-0 w-7 h-7 rounded-full theme-muted border flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white text-xs font-bold active:scale-90 transition">
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Mobile Draggable Resize Handle (ONLY shown in Route View) -->
       <div id="sheet-drag-handle" class="hidden lg:hidden w-full py-2 flex items-center justify-center cursor-ns-resize touch-none shrink-0">
         <div class="w-11 h-1.5 rounded-full bg-slate-400/50 dark:bg-slate-600/70"></div>
@@ -515,30 +586,9 @@
   </div>
 
   <!-- iOS / Android PWA Add-to-Home-Screen Guide Modal -->
-  <div id="pwa-modal" class="hidden fixed inset-0 z-[1100] bg-slate-950/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" onclick="if(event.target===this) closePwaModal()">
-    <div class="theme-card w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-lg font-bold text-slate-900 dark:text-white" data-i18n="pwa_modal_title">加入主畫面（App 模式）</h3>
-        <button type="button" onclick="closePwaModal()" class="theme-muted h-8 w-8 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300">✕</button>
-      </div>
-      <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed" data-i18n="pwa_modal_desc">
-        本網頁支援 PWA 全螢幕模式，並已為 iOS 動態島、頂部狀態欄及底部 Home Bar 預留安全區。
-      </p>
-      <div class="space-y-2.5 text-sm">
-        <div class="theme-muted p-3.5 rounded-2xl border">
-          <div class="font-bold text-slate-900 dark:text-white mb-1">iOS (Safari)</div>
-          <div class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed" data-i18n-html="pwa_ios_steps">
-            1. 撳底部「分享」圖示 (方格加向上箭嘴)<br/>2. 向下碌並揀「加入主畫面」(Add to Home Screen)<br/>3. 撳右上角「新增」即可全螢幕使用
-          </div>
-        </div>
-        <div class="theme-muted p-3.5 rounded-2xl border">
-          <div class="font-bold text-slate-900 dark:text-white mb-1">Android (Chrome)</div>
-          <div class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed" data-i18n-html="pwa_android_steps">
-            1. 撳右上角選單 (⋮)<br/>2. 揀「安裝應用程式」或「加到主畫面」
-          </div>
-        </div>
-      </div>
-      <button type="button" onclick="closePwaModal()" class="accent-bg w-full py-3 rounded-2xl font-semibold text-sm transition active:scale-[0.99]" data-i18n="btn_got_it">明白</button>
+  <div id="pwa-modal" class="hidden fixed inset-0 z-[1100] bg-slate-950/60 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-3 sm:p-4" onclick="if(event.target===this) closePwaModal()">
+    <div id="pwa-modal-sheet" class="tt-sheet-enter theme-card w-full max-w-md rounded-[26px] p-5 shadow-2xl border space-y-4">
+      <!-- Rendered dynamically by renderPwaModal() -->
     </div>
   </div>
 
@@ -919,6 +969,26 @@
         tt_next_legend: '下班車',
         tt_grouped_hint: '已按小時分組顯示（分鐘）',
         tt_source_label: '來源：BODS 7日表',
+        pwa_banner_title_ios: '加入主畫面，當 App 全螢幕使用',
+        pwa_banner_sub_ios: '撳呢度睇 3 步加入教學 · 秒開查實時巴士',
+        pwa_banner_title_android: '安裝 UKBus 到主畫面（App 模式）',
+        pwa_banner_sub_android: '免去 Play Store · 全螢幕秒開查巴士',
+        pwa_banner_cta_guide: '教學',
+        pwa_banner_cta_install: '安裝',
+        pwa_banner_dismissed_toast: '已關閉提示（1 日內唔再顯示，可於設定頁重睇）',
+        pwa_installed_toast: '已成功加入主畫面！',
+        pwa_guide_ios_title: '加入主畫面（iOS Safari）',
+        pwa_guide_ios_sub: '3 步變身全螢幕獨立 App，下次開唔使再打網址',
+        pwa_guide_ios_s1: '<span class="font-extrabold">第 1 步：</span>撳 Safari 底部工具列嘅 <span class="font-extrabold accent-text">「分享」</span> 圖示',
+        pwa_guide_ios_s2: '<span class="font-extrabold">第 2 步：</span>向下碌並揀選 <span class="font-extrabold accent-text">「加入主畫面」</span>',
+        pwa_guide_ios_s3: '<span class="font-extrabold">第 3 步：</span>撳右上角 <span class="font-extrabold accent-text">「新增」</span>，桌面即會出現 UKBus 圖示！',
+        pwa_guide_ios_btn: '明白，即刻去加',
+        pwa_guide_ios_arrow: '↓ Safari「分享」掣就喺正下方',
+        pwa_guide_android_title: '安裝 UKBus（Android）',
+        pwa_guide_android_sub: '可一鍵安裝或透過瀏覽器選單 2 步加入主畫面',
+        pwa_guide_android_manual_title: '手動安裝步驟（Chrome）：',
+        pwa_guide_later: '稍後再算',
+        pwa_guide_install_now: '立即安裝 App',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
@@ -1065,6 +1135,26 @@
         tt_next_legend: 'Next bus',
         tt_grouped_hint: 'Grouped by hour (minutes)',
         tt_source_label: 'Source: 7-day feed',
+        pwa_banner_title_ios: 'Add UKBus to Home Screen',
+        pwa_banner_sub_ios: 'Tap for 3-step guide · Full-screen app mode',
+        pwa_banner_title_android: 'Install UKBus App',
+        pwa_banner_sub_android: 'No Play Store needed · Instant full-screen launch',
+        pwa_banner_cta_guide: 'Guide',
+        pwa_banner_cta_install: 'Install',
+        pwa_banner_dismissed_toast: 'Banner hidden for 24h (always available in Settings)',
+        pwa_installed_toast: 'UKBus added to Home Screen!',
+        pwa_guide_ios_title: 'Add to Home Screen (iOS Safari)',
+        pwa_guide_ios_sub: '3 quick steps for full-screen standalone app mode',
+        pwa_guide_ios_s1: '<span class="font-extrabold">Step 1:</span> Tap the <span class="font-extrabold accent-text">Share</span> icon in Safari’s bottom bar',
+        pwa_guide_ios_s2: '<span class="font-extrabold">Step 2:</span> Scroll down and tap <span class="font-extrabold accent-text">Add to Home Screen</span>',
+        pwa_guide_ios_s3: '<span class="font-extrabold">Step 3:</span> Tap <span class="font-extrabold accent-text">Add</span> in the top-right corner',
+        pwa_guide_ios_btn: 'Got it, let’s add it',
+        pwa_guide_ios_arrow: '↓ Safari Share button is right below',
+        pwa_guide_android_title: 'Install UKBus (Android)',
+        pwa_guide_android_sub: 'Install directly or add in 2 steps via Chrome menu',
+        pwa_guide_android_manual_title: 'Manual steps (Chrome):',
+        pwa_guide_later: 'Maybe later',
+        pwa_guide_install_now: 'Install App Now',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
@@ -3477,7 +3567,246 @@
       }, 2200);
     }
 
+    const PWA_DISMISS_STORAGE_KEY = 'ukbus_pwa_banner_dismissed_at';
+    const PWA_DISMISS_DURATION_MS = 24 * 60 * 60 * 1000; // 1 day (24 hours)
+    let deferredInstallPrompt = null;
+
+    function isStandalonePwa() {
+      const mqStandalone = !!(window.matchMedia && (
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches
+      ));
+      const iosStandalone = window.navigator && window.navigator.standalone === true;
+      return mqStandalone || iosStandalone;
+    }
+
+    function isIosDevice() {
+      const ua = navigator.userAgent || '';
+      const isClassicIos = /iPad|iPhone|iPod/i.test(ua);
+      const isIpadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+      return isClassicIos || isIpadOs;
+    }
+
+    function isAndroidDevice() {
+      return /Android/i.test(navigator.userAgent || '');
+    }
+
+    function isMobileOrTabletBrowser() {
+      if (isIosDevice() || isAndroidDevice()) return true;
+      const ua = navigator.userAgent || '';
+      if (/Mobile|Tablet|Silk|Kindle|PlayBook/i.test(ua)) return true;
+      const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const minDim = Math.min(window.screen ? window.screen.width : 9999, window.screen ? window.screen.height : 9999);
+      return coarse && minDim <= 1024;
+    }
+
+    function isPwaBannerDismissedRecently() {
+      try {
+        const raw = localStorage.getItem(PWA_DISMISS_STORAGE_KEY);
+        if (!raw) return false;
+        const ts = Number(raw);
+        if (!Number.isFinite(ts) || ts <= 0) return false;
+        return (Date.now() - ts) < PWA_DISMISS_DURATION_MS;
+      } catch {
+        return false;
+      }
+    }
+
+    function shouldShowPwaBanner() {
+      return !state.activeRouteId &&
+        !isStandalonePwa() &&
+        isMobileOrTabletBrowser() &&
+        !isPwaBannerDismissedRecently();
+    }
+
+    function updatePwaBannerUI() {
+      const wrap = document.getElementById('pwa-install-banner-wrap');
+      if (!wrap) return;
+
+      const visible = shouldShowPwaBanner();
+      if (!visible) {
+        if (!wrap.classList.contains('is-dismissed')) {
+          wrap.classList.add('hidden');
+        }
+        return;
+      }
+
+      const isAndroid = isAndroidDevice();
+      const titleEl = document.getElementById('pwa-banner-title');
+      const subEl = document.getElementById('pwa-banner-sub');
+      const ctaEl = document.getElementById('pwa-banner-cta');
+
+      if (titleEl) titleEl.textContent = t(isAndroid ? 'pwa_banner_title_android' : 'pwa_banner_title_ios');
+      if (subEl) subEl.textContent = t(isAndroid ? 'pwa_banner_sub_android' : 'pwa_banner_sub_ios');
+      if (ctaEl) ctaEl.textContent = t((isAndroid || deferredInstallPrompt) ? 'pwa_banner_cta_install' : 'pwa_banner_cta_guide');
+
+      wrap.classList.remove('hidden', 'is-dismissed');
+    }
+
+    function dismissPwaInstallBanner(event) {
+      if (event) event.stopPropagation();
+      try {
+        localStorage.setItem(PWA_DISMISS_STORAGE_KEY, String(Date.now()));
+      } catch {}
+
+      const wrap = document.getElementById('pwa-install-banner-wrap');
+      if (wrap) {
+        wrap.classList.add('is-dismissed');
+        setTimeout(() => {
+          if (isPwaBannerDismissedRecently() || state.activeRouteId || isStandalonePwa()) {
+            wrap.classList.add('hidden');
+          }
+        }, 290);
+      }
+      showToast(t('pwa_banner_dismissed_toast'));
+    }
+
+    async function triggerNativePwaInstall() {
+      if (!deferredInstallPrompt) {
+        openPwaModal();
+        return;
+      }
+      const promptEvt = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      try {
+        promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          closePwaModal();
+          const wrap = document.getElementById('pwa-install-banner-wrap');
+          if (wrap) wrap.classList.add('hidden');
+          showToast(t('pwa_installed_toast'));
+        }
+      } catch {
+        openPwaModal();
+      }
+    }
+
+    function handlePwaBannerClick() {
+      if (deferredInstallPrompt) {
+        triggerNativePwaInstall();
+      } else {
+        openPwaModal();
+      }
+    }
+
+    function renderPwaModal() {
+      const sheet = document.getElementById('pwa-modal-sheet');
+      if (!sheet) return;
+
+      const iconSvg = `
+        <span class="w-10 h-10 rounded-xl overflow-hidden shadow-sm shrink-0 ring-1 ring-black/10 dark:ring-white/15">
+          <svg viewBox="0 0 512 512" class="w-full h-full block">
+            <rect width="512" height="512" fill="#C81422"/>
+            <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" opacity="0.65"/>
+            <path d="M212 114 A62 62 0 0 1 300 114" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
+            <path d="M256 136 C187.5 136 132 191.5 132 260 C132 324 198 392 245 446 C251 453 261 453 267 446 C314 392 380 324 380 260 C380 191.5 324.5 136 256 136 Z" fill="#FFFFFF"/>
+            <rect x="188" y="182" width="136" height="134" rx="26" fill="#B91C1C"/>
+            <rect x="202" y="214" width="108" height="52" rx="12" fill="#FFFFFF"/>
+            <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
+            <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
+          </svg>
+        </span>`;
+
+      if (isIosDevice()) {
+        sheet.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${iconSvg}
+              <div class="min-w-0">
+                <h3 class="text-base font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t('pwa_guide_ios_title'))}</h3>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(t('pwa_guide_ios_sub'))}</p>
+              </div>
+            </div>
+            <button type="button" onclick="closePwaModal()" class="theme-muted shrink-0 w-8 h-8 rounded-full border flex items-center justify-center text-slate-500 dark:text-slate-300 text-xs font-bold">✕</button>
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            <div class="theme-muted p-3 rounded-2xl border flex items-center gap-3">
+              <div class="w-8 h-8 rounded-xl accent-soft-bg accent-text flex items-center justify-center shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"/>
+                </svg>
+              </div>
+              <div class="leading-relaxed text-slate-700 dark:text-slate-200">${t('pwa_guide_ios_s1')}</div>
+            </div>
+
+            <div class="theme-muted p-3 rounded-2xl border flex items-center gap-3">
+              <div class="w-8 h-8 rounded-xl accent-soft-bg accent-text flex items-center justify-center shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <rect x="4" y="4" width="16" height="16" rx="3"/>
+                  <path stroke-linecap="round" d="M12 8v8M8 12h8"/>
+                </svg>
+              </div>
+              <div class="leading-relaxed text-slate-700 dark:text-slate-200">${t('pwa_guide_ios_s2')}</div>
+            </div>
+
+            <div class="theme-muted p-3 rounded-2xl border flex items-center gap-3">
+              <div class="w-8 h-8 rounded-xl accent-soft-bg accent-text flex items-center justify-center shrink-0 font-extrabold text-sm">✓</div>
+              <div class="leading-relaxed text-slate-700 dark:text-slate-200">${t('pwa_guide_ios_s3')}</div>
+            </div>
+          </div>
+
+          <div class="flex flex-col items-center gap-2 pt-0.5">
+            <button type="button" onclick="closePwaModal()" class="accent-bg w-full py-3 rounded-2xl font-bold text-xs shadow-sm active:scale-[0.99] transition">${escapeHtml(t('pwa_guide_ios_btn'))}</button>
+            <div class="pwa-bounce-down text-[11px] font-bold accent-text opacity-85">${escapeHtml(t('pwa_guide_ios_arrow'))}</div>
+          </div>`;
+        return;
+      }
+
+      if (isAndroidDevice()) {
+        const footerHtml = deferredInstallPrompt
+          ? `<div class="grid grid-cols-2 gap-2">
+               <button type="button" onclick="closePwaModal()" class="theme-muted py-3 rounded-2xl border font-bold text-xs text-slate-700 dark:text-slate-200 active:scale-[0.99] transition">${escapeHtml(t('pwa_guide_later'))}</button>
+               <button type="button" onclick="triggerNativePwaInstall()" class="accent-bg py-3 rounded-2xl font-bold text-xs shadow-sm active:scale-[0.99] transition">${escapeHtml(t('pwa_guide_install_now'))}</button>
+             </div>`
+          : `<button type="button" onclick="closePwaModal()" class="accent-bg w-full py-3 rounded-2xl font-bold text-xs shadow-sm active:scale-[0.99] transition">${escapeHtml(t('btn_got_it'))}</button>`;
+
+        sheet.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${iconSvg}
+              <div class="min-w-0">
+                <h3 class="text-base font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t('pwa_guide_android_title'))}</h3>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(t('pwa_guide_android_sub'))}</p>
+              </div>
+            </div>
+            <button type="button" onclick="closePwaModal()" class="theme-muted shrink-0 w-8 h-8 rounded-full border flex items-center justify-center text-slate-500 dark:text-slate-300 text-xs font-bold">✕</button>
+          </div>
+
+          <div class="theme-muted p-3.5 rounded-2xl border text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            <div class="font-extrabold text-slate-900 dark:text-white mb-1">${escapeHtml(t('pwa_guide_android_manual_title'))}</div>
+            ${t('pwa_android_steps')}
+          </div>
+
+          ${footerHtml}`;
+        return;
+      }
+
+      sheet.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            ${iconSvg}
+            <h3 class="text-base font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t('pwa_modal_title'))}</h3>
+          </div>
+          <button type="button" onclick="closePwaModal()" class="theme-muted shrink-0 w-8 h-8 rounded-full border flex items-center justify-center text-slate-500 dark:text-slate-300 text-xs font-bold">✕</button>
+        </div>
+        <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">${escapeHtml(t('pwa_modal_desc'))}</p>
+        <div class="space-y-2.5 text-xs">
+          <div class="theme-muted p-3.5 rounded-2xl border">
+            <div class="font-bold text-slate-900 dark:text-white mb-1">iOS (Safari)</div>
+            <div class="text-slate-600 dark:text-slate-300 leading-relaxed">${t('pwa_ios_steps')}</div>
+          </div>
+          <div class="theme-muted p-3.5 rounded-2xl border">
+            <div class="font-bold text-slate-900 dark:text-white mb-1">Android (Chrome)</div>
+            <div class="text-slate-600 dark:text-slate-300 leading-relaxed">${t('pwa_android_steps')}</div>
+          </div>
+        </div>
+        <button type="button" onclick="closePwaModal()" class="accent-bg w-full py-3 rounded-2xl font-bold text-xs shadow-sm active:scale-[0.99] transition">${escapeHtml(t('btn_got_it'))}</button>`;
+    }
+
     function openPwaModal() {
+      renderPwaModal();
       const m = document.getElementById('pwa-modal');
       if (m) m.classList.remove('hidden');
     }
@@ -3485,6 +3814,21 @@
     function closePwaModal() {
       const m = document.getElementById('pwa-modal');
       if (m) m.classList.add('hidden');
+    }
+
+    function initPwaInstallPromptListeners() {
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        updatePwaBannerUI();
+      });
+
+      window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        const wrap = document.getElementById('pwa-install-banner-wrap');
+        if (wrap) wrap.classList.add('hidden');
+        showToast(t('pwa_installed_toast'));
+      });
     }
 
     function applyTheme() {
@@ -3545,6 +3889,8 @@
         btn.classList.toggle('text-slate-500', !active);
         btn.classList.toggle('dark:text-slate-400', !active);
       });
+
+      updatePwaBannerUI();
     }
 
     function switchTab(tab) {
@@ -4785,6 +5131,7 @@
       state.initialGpsPending = !!navigator.geolocation;
 
       applyTheme();
+      initPwaInstallPromptListeners();
       updateChromeUI();
       renderPanel({ preserveScroll: false });
       initSheetDragHandle();
