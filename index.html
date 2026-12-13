@@ -2023,6 +2023,11 @@
           state.routesByNumber = indexes.byNumber;
           state.routeSummaryById = indexes.byId;
 
+          // Re-match any nearby live vehicles that arrived before routes_summary.json finished loading
+          if (Array.isArray(state.nearbyLiveVehicles) && state.nearbyLiveVehicles.length > 0) {
+            state.nearbyLiveVehicles = state.nearbyLiveVehicles.map(v => attachMatchedRouteToVehicle(v));
+          }
+
           const present = new Set(['all']);
           state.bodsRoutesSummary.forEach(r => {
             if (r.subregion === 'bolton') present.add('bolton');
