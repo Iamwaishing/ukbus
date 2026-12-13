@@ -989,6 +989,34 @@
         pwa_guide_android_manual_title: '手動安裝步驟（Chrome）：',
         pwa_guide_later: '稍後再算',
         pwa_guide_install_now: '立即安裝 App',
+        journey_plan_btn: '預算車程/落車',
+        journey_7day_short: '7 日時間表',
+        journey_alight_short_btn: '落車',
+        journey_pick_title: '請喺下方點選「落車站」',
+        journey_board_tag: '上車',
+        journey_alight_tag: '落車',
+        journey_board_char: '上',
+        journey_alight_char: '落',
+        journey_cancel: '取消',
+        journey_ride_time: '預計車程',
+        journey_stops_count: '途經站數',
+        journey_eta_alight: '預計落車',
+        journey_approx_min: '約 {m} 分',
+        journey_stops_num: '{n} 個站',
+        journey_source_live: '🟢 按實時 GPS 班次估算',
+        journey_source_sched: '🕒 按預定時間表估算',
+        journey_total_with_wait: '連等車合共約',
+        journey_select_bus_hint: '點選班次即時重算落車時間：',
+        journey_short_chip: '短途',
+        journey_short_warn: '此班為短途車（只往 {dest}），可能唔會到達你揀嘅落車站，請改搭其他班次。',
+        journey_dest_badge: '目的地',
+        journey_set_alight_btn: '設為落車',
+        journey_map_pill: '已高亮乘車路段：共 {n} 個站 · 車程約 {m} 分鐘',
+        journey_map_picking: '上車站：{stop}（請揀落車站）',
+        journey_toast_terminus: '呢個已經係總站，冇下游落車站',
+        journey_toast_pick: '請喺下方點選你嘅落車站',
+        journey_toast_invalid: '落車站必須喺上車站之後',
+        journey_no_upcoming: '暫無即將開出班次（僅顯示預估車程）',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
@@ -1155,6 +1183,34 @@
         pwa_guide_android_manual_title: 'Manual steps (Chrome):',
         pwa_guide_later: 'Maybe later',
         pwa_guide_install_now: 'Install App Now',
+        journey_plan_btn: 'Trip & Arrival',
+        journey_7day_short: '7-Day Times',
+        journey_alight_short_btn: 'Alight',
+        journey_pick_title: 'Tap your destination stop below',
+        journey_board_tag: 'Board',
+        journey_alight_tag: 'Alight',
+        journey_board_char: 'B',
+        journey_alight_char: 'A',
+        journey_cancel: 'Cancel',
+        journey_ride_time: 'Est. Ride',
+        journey_stops_count: 'Stops',
+        journey_eta_alight: 'Est. Arrival',
+        journey_approx_min: '~{m} min',
+        journey_stops_num: '{n} stops',
+        journey_source_live: '🟢 Based on live GPS bus',
+        journey_source_sched: '🕒 Based on scheduled timetable',
+        journey_total_with_wait: 'Total incl. wait ~',
+        journey_select_bus_hint: 'Tap a departure to recalculate arrival:',
+        journey_short_chip: 'Short',
+        journey_short_warn: 'Short working (terminates at {dest}) — may not reach your destination stop.',
+        journey_dest_badge: 'Dest',
+        journey_set_alight_btn: 'Set Alight',
+        journey_map_pill: 'Trip highlighted: {n} stops · ~{m} min ride',
+        journey_map_picking: 'Boarding: {stop} (pick destination)',
+        journey_toast_terminus: 'This is the terminus — no stops ahead',
+        journey_toast_pick: 'Tap any stop below as your destination',
+        journey_toast_invalid: 'Destination must be after the boarding stop',
+        journey_no_upcoming: 'No upcoming buses right now (ride time only)',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
@@ -1791,6 +1847,9 @@
       routeLoadError: false,
       directionIdx: 0,
       selectedStopId: null,
+      alightingStopId: null,
+      pickingDestination: false,
+      selectedJourneyDepIdx: 0,
       userLocation: null,
       initialGpsPending: false,
       userManuallySelectedStop: false,
@@ -3204,6 +3263,22 @@
       mapEl.classList.toggle('osm-dark-filter', !!state.prefs.osmDarkFilter);
     }
 
+    function getActiveJourneyContext(dir) {
+      if (!dir || !Array.isArray(dir.stops) || dir.stops.length === 0) {
+        return { bIdx: -1, aIdx: -1, hasJourney: false, rideMins: 0 };
+      }
+      const stops = dir.stops;
+      const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
+      const aIdx = state.alightingStopId ? stops.findIndex(s => s.id === state.alightingStopId) : -1;
+      const hasJourney = bIdx >= 0 && aIdx > bIdx;
+      let rideMins = 0;
+      if (hasJourney) {
+        const diff = (stops[aIdx].offsetMins || 0) - (stops[bIdx].offsetMins || 0);
+        rideMins = diff > 0 ? diff : Math.max(1, aIdx - bIdx);
+      }
+      return { bIdx, aIdx, hasJourney, rideMins };
+    }
+
     function renderRouteOnMap(route, dirIdx, fitBounds = true) {
       ensureMapInitialized();
       if (!map || !routeLayerGroup) return;
@@ -3216,21 +3291,59 @@
 
       const coords = dir.stops.map(s => [s.lat, s.lng]);
       const lineColor = (route.color === '#FFCC00') ? '#EAB308' : (route.color || '#4F46E5');
+      const { bIdx, aIdx, hasJourney } = getActiveJourneyContext(dir);
 
-      L.polyline(coords, { color: '#ffffff', weight: 8, opacity: 0.75 }).addTo(routeLayerGroup);
-      L.polyline(coords, { color: lineColor, weight: 5, opacity: 0.95 }).addTo(routeLayerGroup);
+      if (hasJourney) {
+        // Dimmed full route base line
+        L.polyline(coords, { color: '#94a3b8', weight: 5, opacity: 0.42 }).addTo(routeLayerGroup);
+        // Highlighted boarding -> alighting riding segment
+        const segCoords = coords.slice(bIdx, aIdx + 1);
+        L.polyline(segCoords, { color: '#ffffff', weight: 9, opacity: 0.85 }).addTo(routeLayerGroup);
+        L.polyline(segCoords, { color: lineColor, weight: 5.5, opacity: 0.98 }).addTo(routeLayerGroup);
+      } else {
+        L.polyline(coords, { color: '#ffffff', weight: 8, opacity: 0.75 }).addTo(routeLayerGroup);
+        L.polyline(coords, { color: lineColor, weight: 5, opacity: 0.95 }).addTo(routeLayerGroup);
+      }
 
       dir.stops.forEach((stop, idx) => {
         const isSelected = stop.id === state.selectedStopId;
+        const isAlight = hasJourney && idx === aIdx;
         const isEnd = idx === 0 || idx === dir.stops.length - 1;
-        const size = isSelected ? 18 : (isEnd ? 14 : 11);
+        const isOutsideRide = hasJourney && (idx < bIdx || idx > aIdx);
 
-        const iconHtml = isSelected
-          ? `<div class="relative flex items-center justify-center" style="width:${size}px;height:${size}px;">
+        let iconHtml = '';
+        let size = 11;
+        let zOffset = 100;
+
+        if (isSelected && (hasJourney || state.pickingDestination)) {
+          size = 18;
+          zOffset = 450;
+          iconHtml = `<div class="relative flex items-center justify-center" style="width:${size}px;height:${size}px;">
+               <span class="stop-pin-pulse absolute inset-0 rounded-full" style="background:#10b981;"></span>
+               <span class="relative rounded-full border-2 border-white shadow-md" style="width:${size}px;height:${size}px;background:#10b981;"></span>
+             </div>`;
+        } else if (isAlight) {
+          size = 18;
+          zOffset = 440;
+          iconHtml = `<div class="relative flex items-center justify-center" style="width:${size}px;height:${size}px;">
+               <span class="stop-pin-pulse absolute inset-0 rounded-full" style="background:#f43f5e;"></span>
+               <span class="relative rounded-full border-2 border-white shadow-md" style="width:${size}px;height:${size}px;background:#f43f5e;"></span>
+             </div>`;
+        } else if (isSelected) {
+          size = 18;
+          zOffset = 400;
+          iconHtml = `<div class="relative flex items-center justify-center" style="width:${size}px;height:${size}px;">
                <span class="stop-pin-pulse absolute inset-0 rounded-full" style="background:${lineColor};"></span>
                <span class="relative rounded-full border-2 border-white shadow-md" style="width:${size}px;height:${size}px;background:${lineColor};"></span>
-             </div>`
-          : `<div class="rounded-full border-2 shadow-sm" style="width:${size}px;height:${size}px;background:#ffffff;border-color:${lineColor};"></div>`;
+             </div>`;
+        } else if (isOutsideRide) {
+          size = 9;
+          zOffset = 60;
+          iconHtml = `<div class="rounded-full border shadow-sm" style="width:${size}px;height:${size}px;background:#e2e8f0;border-color:#94a3b8;opacity:0.55;"></div>`;
+        } else {
+          size = isEnd ? 14 : 11;
+          iconHtml = `<div class="rounded-full border-2 shadow-sm" style="width:${size}px;height:${size}px;background:#ffffff;border-color:${lineColor};"></div>`;
+        }
 
         const icon = L.divIcon({
           html: iconHtml,
@@ -3239,11 +3352,15 @@
           iconAnchor: [size / 2, size / 2]
         });
 
-        const marker = L.marker([stop.lat, stop.lng], { icon, zIndexOffset: isSelected ? 400 : 100 })
+        const marker = L.marker([stop.lat, stop.lng], { icon, zIndexOffset: zOffset })
           .addTo(routeLayerGroup)
           .on('click', () => selectStop(stop.id, true));
 
-        marker.bindTooltip(`${idx + 1}. ${stop.name}`, {
+        let tipPrefix = `${idx + 1}. `;
+        if (isSelected && (hasJourney || state.pickingDestination)) tipPrefix = `[${t('journey_board_tag')}] `;
+        else if (isAlight) tipPrefix = `[${t('journey_alight_tag')}] `;
+
+        marker.bindTooltip(`${tipPrefix}${stop.name}`, {
           direction: 'top',
           offset: [0, -8],
           className: 'glass-tooltip'
@@ -3256,8 +3373,9 @@
       renderUserLocationMarker();
 
       if (fitBounds && coords.length > 0) {
-        const bounds = L.latLngBounds(coords);
-        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+        const targetCoords = hasJourney ? coords.slice(bIdx, aIdx + 1) : coords;
+        const bounds = L.latLngBounds(targetCoords);
+        map.fitBounds(bounds, { padding: [42, 42], maxZoom: 15 });
       }
       updateMapStatusPill(dir);
     }
@@ -3347,9 +3465,22 @@
         pill.classList.add('hidden');
         return;
       }
+      const { bIdx, aIdx, hasJourney, rideMins } = getActiveJourneyContext(dir);
+      if (hasJourney) {
+        pill.textContent = t('journey_map_pill')
+          .replace('{n}', aIdx - bIdx)
+          .replace('{m}', rideMins);
+        pill.classList.remove('hidden');
+        return;
+      }
       const stop = (dir.stops || []).find(s => s.id === state.selectedStopId);
       if (!stop) {
         pill.classList.add('hidden');
+        return;
+      }
+      if (state.pickingDestination) {
+        pill.textContent = t('journey_map_picking').replace('{stop}', stop.name);
+        pill.classList.remove('hidden');
         return;
       }
       const cleanInd = formatStopIndicator(stop.indicator);
@@ -3899,6 +4030,7 @@
         state.activeRouteId = null;
         state.loadingRouteId = null;
         state.routeLoadError = false;
+        resetJourneyState();
       }
       state.activeTab = tab;
       closeAllSwipes();
@@ -4000,6 +4132,7 @@
       state.activeRouteId = routeId;
       state.directionIdx = dirIdx;
       state.selectedStopId = targetStopId;
+      resetJourneyState();
       state.userManuallySelectedStop = !!isManualTarget;
       state.routeLoadError = false;
 
@@ -4110,6 +4243,7 @@
       state.activeRouteId = null;
       state.loadingRouteId = null;
       state.routeLoadError = false;
+      resetJourneyState();
       state.userManuallySelectedStop = false;
       updateChromeUI();
       renderPanel({ preserveScroll: false });
@@ -4127,18 +4261,128 @@
       showToast(t('refresh_eta'));
     }
 
+    function resetJourneyState() {
+      state.alightingStopId = null;
+      state.pickingDestination = false;
+      state.selectedJourneyDepIdx = 0;
+    }
+
+    function startPickingDestination(event) {
+      if (event) event.stopPropagation();
+      const route = getRouteById(state.activeRouteId);
+      const dir = route && (route.directions[state.directionIdx] || route.directions[0]);
+      const stops = (dir && dir.stops) || [];
+      const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
+
+      if (bIdx < 0 || bIdx >= stops.length - 1) {
+        showToast(t('journey_toast_terminus'));
+        return;
+      }
+      state.pickingDestination = true;
+      state.alightingStopId = null;
+      state.selectedJourneyDepIdx = 0;
+      renderPanel({ preserveScroll: true });
+      if (map && route) renderRouteOnMap(route, state.directionIdx, false);
+      showToast(t('journey_toast_pick'));
+    }
+
+    function setAlightingStopByIndex(alightingIdx, event) {
+      if (event) event.stopPropagation();
+      const route = getRouteById(state.activeRouteId);
+      const dir = route && (route.directions[state.directionIdx] || route.directions[0]);
+      const stops = (dir && dir.stops) || [];
+      const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
+
+      if (bIdx < 0 || alightingIdx <= bIdx || !stops[alightingIdx]) {
+        showToast(t('journey_toast_invalid'));
+        return;
+      }
+      state.alightingStopId = stops[alightingIdx].id;
+      state.pickingDestination = false;
+      state.selectedJourneyDepIdx = 0;
+      renderPanel({ preserveScroll: true });
+      if (map && route) renderRouteOnMap(route, state.directionIdx, true);
+    }
+
+    function clearJourneyPlan(event) {
+      if (event) event.stopPropagation();
+      resetJourneyState();
+      const route = getRouteById(state.activeRouteId);
+      renderPanel({ preserveScroll: true });
+      if (map && route) renderRouteOnMap(route, state.directionIdx, false);
+    }
+
+    function selectJourneyDeparture(depIdx) {
+      state.selectedJourneyDepIdx = depIdx;
+      renderPanel({ preserveScroll: true });
+    }
+
+    function isShortWorkingIncompatible(dep, stops, bIdx, aIdx) {
+      if (!dep || !dep.shortDest) return false;
+      const target = String(dep.shortDest).trim().toLowerCase();
+      if (!target) return false;
+
+      // Try matching the short-working terminus stop name in downstream stops
+      let shortIdx = -1;
+      for (let i = bIdx + 1; i < stops.length; i++) {
+        const nm = String(stops[i].name || '').trim().toLowerCase();
+        if (nm === target) {
+          shortIdx = i;
+          break;
+        }
+      }
+      if (shortIdx < 0) {
+        for (let i = bIdx + 1; i < stops.length; i++) {
+          const nm = String(stops[i].name || '').trim().toLowerCase();
+          if (nm.includes(target) || target.includes(nm)) {
+            shortIdx = i;
+            break;
+          }
+        }
+      }
+      // If terminus is found before alighting stop (or unmapped short working), warn user
+      return shortIdx < 0 || shortIdx < aIdx;
+    }
+
     function selectStop(stopId, fromMap = false) {
       const route = getRouteById(state.activeRouteId);
       if (!route) return;
       const dir = route.directions[state.directionIdx] || route.directions[0];
       if (!dir) return;
-      const stop = dir.stops.find(s => s.id === stopId);
-      if (!stop) return;
+      const stops = dir.stops || [];
+      const clickedIdx = stops.findIndex(s => s.id === stopId);
+      if (clickedIdx < 0) return;
 
+      // If currently picking destination, tapping any downstream stop sets it as alighting stop
+      if (state.pickingDestination) {
+        const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
+        if (clickedIdx > bIdx) {
+          setAlightingStopByIndex(clickedIdx);
+        } else {
+          showToast(t('journey_toast_invalid'));
+        }
+        return;
+      }
+
+      const stop = stops[clickedIdx];
       state.userManuallySelectedStop = true;
       state.selectedStopId = stopId;
+      state.selectedJourneyDepIdx = 0;
+
+      // Keep alighting stop if it is still downstream; otherwise clear it
+      if (state.alightingStopId) {
+        const aIdx = stops.findIndex(s => s.id === state.alightingStopId);
+        if (aIdx <= clickedIdx) {
+          state.alightingStopId = null;
+        }
+      }
+
       renderPanel({ preserveScroll: true });
-      flyToStop(stop);
+      if (state.alightingStopId) {
+        if (map) renderRouteOnMap(route, state.directionIdx, true);
+      } else {
+        flyToStop(stop);
+      }
       centerSelectedStopInList(stopId, true);
     }
 
@@ -4163,6 +4407,7 @@
       }
 
       state.directionIdx = nextIdx;
+      resetJourneyState();
       state.userManuallySelectedStop = false;
       const dir = route.directions[state.directionIdx];
       const nearest = findNearestStop(dir ? dir.stops : []);
@@ -4183,6 +4428,7 @@
 
       const prevStopId = state.selectedStopId;
       state.directionIdx = dirIdx;
+      resetJourneyState();
       const dir = route.directions[dirIdx];
       const stops = dir.stops || [];
 
@@ -4850,6 +5096,125 @@
         </div>`;
     }
 
+    function renderJourneyBannerHtml(route, dir) {
+      const stops = (dir && dir.stops) || [];
+      const { bIdx, aIdx, hasJourney, rideMins } = getActiveJourneyContext(dir);
+
+      if (!state.pickingDestination && !hasJourney) return '';
+
+      if (state.pickingDestination && bIdx >= 0) {
+        return `
+          <div class="px-3.5 py-2.5 border-b theme-border shrink-0">
+            <div class="accent-soft-bg accent-border border rounded-2xl p-3 flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-xl accent-bg flex items-center justify-center shrink-0 text-sm">📍</div>
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold accent-text truncate">${escapeHtml(t('journey_pick_title'))}</div>
+                  <div class="text-[11px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                    ${escapeHtml(t('journey_board_tag'))}：${escapeHtml(stops[bIdx].name)}
+                  </div>
+                </div>
+              </div>
+              <button type="button" onclick="clearJourneyPlan(event)"
+                      class="theme-card px-2.5 py-1.5 rounded-xl border text-[11px] font-bold text-slate-600 dark:text-slate-300 shrink-0 active:scale-95 transition">
+                ${escapeHtml(t('journey_cancel'))}
+              </button>
+            </div>
+          </div>`;
+      }
+
+      if (!hasJourney) return '';
+
+      const bStop = stops[bIdx];
+      const aStop = stops[aIdx];
+      const stopsBetween = aIdx - bIdx;
+      const depRes = getStopDepartures(route, state.directionIdx, bStop);
+      const deps = depRes.departures || [];
+      const safeDepIdx = deps.length > 0 ? Math.min(state.selectedJourneyDepIdx, deps.length - 1) : -1;
+      const activeDep = safeDepIdx >= 0 ? deps[safeDepIdx] : null;
+
+      const isShortWarn = activeDep ? isShortWorkingIncompatible(activeDep, stops, bIdx, aIdx) : false;
+      const alightDate = activeDep ? new Date(activeDep.arrivalDate.getTime() + rideMins * 60000) : null;
+      const alightTimeStr = alightDate ? formatClockTime(alightDate) : '--:--';
+      const totalFromNow = activeDep ? (activeDep.mins + rideMins) : rideMins;
+
+      const depChipsHtml = deps.length > 0
+        ? `
+          <div class="pt-1.5 border-t theme-border">
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1.5">${escapeHtml(t('journey_select_bus_hint'))}</div>
+            <div data-region-bar class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              ${deps.map((d, i) => {
+                const active = i === safeDepIdx;
+                const shortBad = isShortWorkingIncompatible(d, stops, bIdx, aIdx);
+                const chipTime = `${d.mins <= 1 ? t('due') : (d.mins + (state.prefs.lang === 'zh-HK' ? '分' : 'm'))} (${formatClockTime(d.arrivalDate)})`;
+                return `
+                  <button type="button" onclick="selectJourneyDeparture(${i})"
+                          class="shrink-0 px-2.5 py-1 rounded-xl border text-[11px] font-bold transition active:scale-95 flex items-center gap-1 ${
+                            active
+                              ? (shortBad ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm' : 'accent-bg border-transparent shadow-sm')
+                              : 'theme-muted text-slate-700 dark:text-slate-200'
+                          }">
+                    ${d.isLive ? `<span class="w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : 'bg-emerald-500'}"></span>` : ''}
+                    <span class="tabular-nums">${escapeHtml(chipTime)}</span>
+                    ${shortBad ? `<span class="text-[9px] px-1 rounded ${active ? 'bg-black/15' : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'}">${escapeHtml(t('journey_short_chip'))}</span>` : ''}
+                  </button>`;
+              }).join('')}
+            </div>
+          </div>`
+        : `<div class="text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t theme-border">${escapeHtml(t('journey_no_upcoming'))}</div>`;
+
+      const metricsHtml = isShortWarn
+        ? `
+          <div class="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+            <span class="text-sm shrink-0">⚠️</span>
+            <div class="leading-relaxed font-semibold">${escapeHtml(t('journey_short_warn').replace('{dest}', activeDep.shortDest))}</div>
+          </div>`
+        : `
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            <div class="theme-muted rounded-xl p-2 border">
+              <div class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(t('journey_ride_time'))}</div>
+              <div class="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">${escapeHtml(t('journey_approx_min').replace('{m}', rideMins))}</div>
+            </div>
+            <div class="theme-muted rounded-xl p-2 border">
+              <div class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(t('journey_stops_count'))}</div>
+              <div class="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">${escapeHtml(t('journey_stops_num').replace('{n}', stopsBetween))}</div>
+            </div>
+            <div class="accent-soft-bg accent-border rounded-xl p-2 border">
+              <div class="text-[10px] accent-text font-bold">${escapeHtml(t('journey_eta_alight'))}</div>
+              <div class="text-sm font-extrabold accent-text tabular-nums mt-0.5">${escapeHtml(alightTimeStr)}</div>
+            </div>
+          </div>
+          ${activeDep ? `
+            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+              <span>${escapeHtml(activeDep.isLive ? t('journey_source_live') : t('journey_source_sched'))}</span>
+              <span class="tabular-nums">${escapeHtml(t('journey_total_with_wait'))} <b class="text-slate-800 dark:text-slate-200">${escapeHtml(formatCountdownText(totalFromNow))}</b></span>
+            </div>` : ''}`;
+
+      return `
+        <div class="px-3.5 py-2.5 border-b theme-border shrink-0">
+          <div class="theme-card accent-border border rounded-2xl p-3 shadow-sm space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex items-center gap-1.5 text-xs">
+                  <span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0">${escapeHtml(t('journey_board_tag'))}</span>
+                  <span class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(bStop.name)}</span>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs">
+                  <span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px] font-extrabold shrink-0">${escapeHtml(t('journey_alight_tag'))}</span>
+                  <span class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(aStop.name)}</span>
+                </div>
+              </div>
+              <button type="button" onclick="clearJourneyPlan(event)"
+                      class="theme-muted w-7 h-7 rounded-full border flex items-center justify-center text-xs font-bold text-slate-500 dark:text-slate-300 shrink-0 active:scale-90 transition" aria-label="Close">
+                ✕
+              </button>
+            </div>
+            ${metricsHtml}
+            ${depChipsHtml}
+          </div>
+        </div>`;
+    }
+
     function renderRouteDetailHtml() {
       if (state.loadingRouteId === state.activeRouteId) {
         return `
@@ -4930,13 +5295,74 @@
         livePillHtml = `<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('live_buses_none'))}</span>`;
       }
 
-      const stopsHtml = (dir.stops || []).map((stop, idx) => {
+      const stopsList = dir.stops || [];
+      const { bIdx, aIdx, hasJourney } = getActiveJourneyContext(dir);
+      const bOffset = bIdx >= 0 ? (stopsList[bIdx].offsetMins || 0) : 0;
+
+      const stopsHtml = stopsList.map((stop, idx) => {
         const isSelected = stop.id === state.selectedStopId;
+        const isAlight = hasJourney && idx === aIdx;
+        const isMidRide = hasJourney && idx > bIdx && idx < aIdx;
+        const isDownstream = bIdx >= 0 && idx > bIdx;
+        const isDimmed = (state.pickingDestination && idx <= bIdx) || (hasJourney && (idx < bIdx || idx > aIdx));
+        const rawDelta = isDownstream ? ((stop.offsetMins || 0) - bOffset) : 0;
+        const rideDelta = isDownstream ? (rawDelta > 0 ? rawDelta : Math.max(1, idx - bIdx)) : 0;
+
         const saved = isStopSaved(route.id, state.directionIdx, stop.id);
         const cleanInd = formatStopIndicator(stop.indicator);
 
+        let badgeClass = 'theme-muted text-slate-600 dark:text-slate-300';
+        let badgeText = `${idx + 1}`;
+        if (isSelected && (hasJourney || state.pickingDestination)) {
+          badgeClass = 'bg-emerald-500 text-white shadow-sm';
+          badgeText = t('journey_board_char');
+        } else if (isAlight) {
+          badgeClass = 'bg-rose-500 text-white shadow-sm';
+          badgeText = t('journey_alight_char');
+        } else if (isSelected) {
+          badgeClass = 'accent-bg';
+        } else if (isMidRide) {
+          badgeClass = 'accent-soft-bg accent-text border accent-border';
+        }
+
+        let cardBorderClass = 'theme-card-interactive';
+        if (isSelected && (hasJourney || state.pickingDestination)) {
+          cardBorderClass = 'border-emerald-500/70 ring-1 ring-emerald-500/40 shadow-md';
+        } else if (isAlight) {
+          cardBorderClass = 'border-rose-500/70 ring-1 ring-rose-500/40 shadow-md';
+        } else if (isSelected) {
+          cardBorderClass = 'accent-border-strong ring-1 ring-[var(--accent-ring)] shadow-md';
+        } else if (isMidRide) {
+          cardBorderClass = 'accent-border';
+        }
+
+        let rightExtraHtml = '';
+        if (state.pickingDestination && isDownstream) {
+          rightExtraHtml = `
+            <button type="button" onclick="setAlightingStopByIndex(${idx}, event)"
+                    class="accent-bg shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition">
+              ${escapeHtml(t('journey_set_alight_btn'))} (+${rideDelta}${state.prefs.lang === 'zh-HK' ? '分' : 'm'})
+            </button>`;
+        } else if (isAlight) {
+          rightExtraHtml = `
+            <span class="shrink-0 px-2 py-1 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-extrabold tabular-nums">
+              ${escapeHtml(t('journey_dest_badge'))} · +${rideDelta}${state.prefs.lang === 'zh-HK' ? '分' : 'm'}
+            </span>`;
+        } else if (isMidRide) {
+          rightExtraHtml = `
+            <span class="shrink-0 text-[11px] font-bold text-slate-400 dark:text-slate-500 tabular-nums">
+              +${rideDelta}${state.prefs.lang === 'zh-HK' ? '分' : 'm'}
+            </span>`;
+        } else if (!state.pickingDestination && !hasJourney && isDownstream) {
+          rightExtraHtml = `
+            <button type="button" onclick="setAlightingStopByIndex(${idx}, event)"
+                    class="theme-muted-btn shrink-0 px-2 py-1 rounded-lg border text-[10px] font-bold text-slate-500 dark:text-slate-400 active:scale-95 transition">
+              ${escapeHtml(t('journey_alight_short_btn'))}
+            </button>`;
+        }
+
         let expandedHtml = '';
-        if (isSelected) {
+        if (isSelected && !state.pickingDestination && !hasJourney) {
           const res = getStopDepartures(route, state.directionIdx, stop);
           let etaBlockHtml = '';
           if (res.departures.length > 0) {
@@ -4966,34 +5392,51 @@
             etaBlockHtml = `<div class="mt-2.5">${renderNoServiceHtml(res, false)}</div>`;
           }
 
-          const ttBtnHtml = `
-            <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
-                    class="accent-soft-bg accent-border accent-text mt-2.5 w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
-              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/>
-              </svg>
-              <span>${escapeHtml(t('view_7day_timetable'))}</span>
-            </button>`;
+          const hasNextStops = idx < stopsList.length - 1;
+          const actionBarHtml = hasNextStops
+            ? `
+              <div class="mt-2.5 grid grid-cols-2 gap-2">
+                <button type="button" onclick="startPickingDestination(event)"
+                        class="accent-bg py-2 px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition">
+                  <span>⏱️</span>
+                  <span class="truncate">${escapeHtml(t('journey_plan_btn'))}</span>
+                </button>
+                <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
+                        class="accent-soft-bg accent-border accent-text py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+                  <span>🗓️</span>
+                  <span class="truncate">${escapeHtml(t('journey_7day_short'))}</span>
+                </button>
+              </div>`
+            : `
+              <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
+                      class="accent-soft-bg accent-border accent-text mt-2.5 w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/>
+                </svg>
+                <span>${escapeHtml(t('view_7day_timetable'))}</span>
+              </button>`;
 
-          expandedHtml = `${etaBlockHtml}${ttBtnHtml}`;
+          expandedHtml = `${etaBlockHtml}${actionBarHtml}`;
         }
 
         return `
           <div id="stop-card-${escapeHtml(stop.id)}" onclick="selectStop('${escapeHtml(stop.id)}', false)"
-               class="theme-card p-3 rounded-2xl border cursor-pointer transition ${isSelected ? 'accent-border-strong ring-1 ring-[var(--accent-ring)] shadow-md' : 'theme-card-interactive'}">
+               class="theme-card p-3 rounded-2xl border cursor-pointer transition ${cardBorderClass} ${isDimmed ? 'opacity-50' : ''}">
             <div class="flex items-center gap-2.5">
-              <div class="w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 ${isSelected ? 'accent-bg' : 'theme-muted text-slate-600 dark:text-slate-300'}">
-                ${idx + 1}
+              <div class="w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 ${badgeClass}">
+                ${escapeHtml(badgeText)}
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(stop.name)}</div>
                 ${cleanInd ? `<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(cleanInd)}</div>` : ''}
               </div>
-              <button type="button" onclick="toggleSaveStop('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
-                      class="w-8 h-8 rounded-full flex items-center justify-center text-lg shrink-0 active:scale-90 transition ${saved ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}"
-                      aria-label="Save stop">
-                ${saved ? '★' : '☆'}
-              </button>
+              ${rightExtraHtml}
+              ${state.pickingDestination ? '' : `
+                <button type="button" onclick="toggleSaveStop('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
+                        class="w-8 h-8 rounded-full flex items-center justify-center text-lg shrink-0 active:scale-90 transition ${saved ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}"
+                        aria-label="Save stop">
+                  ${saved ? '★' : '☆'}
+                </button>`}
             </div>
             ${expandedHtml}
           </div>`;
@@ -5013,7 +5456,7 @@
                   ${escapeHtml(t('towards'))} ${escapeHtml(dir.headsign)}
                 </div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  ${escapeHtml(route.operator)} · ${(dir.stops || []).length} ${escapeHtml(t('stops_count'))}
+                  ${escapeHtml(route.operator)} · ${stopsList.length} ${escapeHtml(t('stops_count'))}
                 </div>
               </div>
               ${canFlip ? `
@@ -5033,6 +5476,9 @@
               </button>
             </div>
           </div>
+
+          <!-- Sticky Point-to-Point Journey Planner Banner -->
+          ${renderJourneyBannerHtml(route, dir)}
 
           <!-- Stops List -->
           <div data-scroll-area class="flex-1 overflow-y-auto px-4 pt-3 pb-28 space-y-2">
