@@ -2776,6 +2776,177 @@
       return !hasAnyTimetable;
     }
 
+    function calcBearingDeg(lat1, lng1, lat2, lng2) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const phi1 = toRad(lat1);
+      const phi2 = toRad(lat2);
+      const dLam = toRad(lng2 - lng1);
+      const y = Math.sin(dLam) * Math.cos(phi2);
+      const x = Math.cos(phi1) * Math.sin(phi2) -
+                Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+      return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    }
+
+    function angleDiffDeg(a, b) {
+      return Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+    }
+
+    function normalizePlaceText(text) {
+      const raw = String(text || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!raw) return '';
+      const stripped = raw
+        .replace(/\b(bus station|interchange|bus stand|town centre|city centre|centre|center|terminus|railway station|rail station|station|stand [a-z0-9]+|stop [a-z0-9]+)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return stripped || raw;
+    }
+
+    function collectDirectionLabels(dir) {
+      if (!dir) return [];
+      const set = new Set();
+      const add = (val) => {
+        const norm = normalizePlaceText(val);
+        if (norm && norm.length >= 2) set.add(norm);
+      };
+      add(dir.headsign);
+      if (Array.isArray(dir.stops) && dir.stops.length > 0) {
+        add(dir.stops[dir.stops.length - 1].name);
+      }
+      if (Array.isArray(dir.shortDests)) {
+        dir.shortDests.forEach(add);
+      }
+      if (dir.shortWorking) add(dir.shortWorking);
+      return Array.from(set);
+    }
+
+    function matchesDirectionLabels(normDest, labels) {
+      if (!normDest || !Array.isArray(labels) || labels.length === 0) return false;
+      const destTokens = normDest.split(' ').filter(w => w.length >= 4);
+      for (const lbl of labels) {
+        if (normDest === lbl) return true;
+        if (normDest.length >= 4 && lbl.includes(normDest)) return true;
+        if (lbl.length >= 4 && normDest.includes(lbl)) return true;
+        if (destTokens.length > 0) {
+          const lblTokens = lbl.split(' ').filter(w => w.length >= 4);
+          if (destTokens.some(tok => lblTokens.includes(tok))) return true;
+        }
+      }
+      return false;
+    }
+
+    function getLocalRouteBearing(stops, idx) {
+      if (!Array.isArray(stops) || stops.length < 2) return null;
+      let prevI = Math.max(0, idx - 1);
+      let nextI = Math.min(stops.length - 1, idx + 1);
+      while (nextI < stops.length - 1 &&
+             typeof stops[prevI].lat === 'number' && typeof stops[nextI].lat === 'number' &&
+             haversineKm(stops[prevI].lat, stops[prevI].lng, stops[nextI].lat, stops[nextI].lng) < 0.05) {
+        nextI += 1;
+      }
+      while (prevI > 0 &&
+             typeof stops[prevI].lat === 'number' && typeof stops[nextI].lat === 'number' &&
+             haversineKm(stops[prevI].lat, stops[prevI].lng, stops[nextI].lat, stops[nextI].lng) < 0.05) {
+        prevI -= 1;
+      }
+      if (prevI === nextI) return null;
+      if (typeof stops[prevI].lat !== 'number' || typeof stops[prevI].lng !== 'number' ||
+          typeof stops[nextI].lat !== 'number' || typeof stops[nextI].lng !== 'number') {
+        return null;
+      }
+      if (haversineKm(stops[prevI].lat, stops[prevI].lng, stops[nextI].lat, stops[nextI].lng) < 0.02) return null;
+      return calcBearingDeg(stops[prevI].lat, stops[prevI].lng, stops[nextI].lat, stops[nextI].lng);
+    }
+
+    /**
+     * 4-layer direction filter shared by Map Markers, Live Bus Count, and Stop ETA:
+     * 1) Destination text match (current vs opposite direction)
+     * 2) Bearing vs local route direction (with 120m terminus turn-around protection)
+     * 3) Distance to corridor (<= 1.5 km)
+     * 4) SIRI-VM direction fallback (only when destination & bearing are both unavailable)
+     */
+    function filterVehiclesForDirection(route, dirIdx, vehicles) {
+      if (!route || !Array.isArray(route.directions) || !Array.isArray(vehicles) || vehicles.length === 0) {
+        return [];
+      }
+      const dir = route.directions[dirIdx] || route.directions[0];
+      const stops = (dir && Array.isArray(dir.stops)) ? dir.stops : [];
+      if (stops.length === 0) return [];
+
+      const oppDir = route.directions.find((d, i) =>
+        i !== dirIdx && !d.isVariant && (dir.dirId === undefined || d.dirId !== dir.dirId)
+      ) || route.directions.find((d, i) => i !== dirIdx && !d.isVariant);
+
+      const thisLabels = collectDirectionLabels(dir);
+      const oppLabels = collectDirectionLabels(oppDir);
+      const firstStop = stops[0];
+      const lastStop = stops[stops.length - 1];
+
+      const kept = [];
+      for (const v of vehicles) {
+        let nearestIdx = -1;
+        let minDistKm = Infinity;
+        for (let i = 0; i < stops.length; i++) {
+          const st = stops[i];
+          if (typeof st.lat !== 'number' || typeof st.lng !== 'number') continue;
+          const d = haversineKm(v.lat, v.lng, st.lat, st.lng);
+          if (d < minDistKm) {
+            minDistKm = d;
+            nearestIdx = i;
+          }
+        }
+
+        // Layer 3: Exclude off-corridor / same-number vehicles in other areas
+        if (nearestIdx < 0 || minDistKm > 1.5) continue;
+
+        // Layer 1: Destination text comparison
+        const normDest = normalizePlaceText(v.destination);
+        if (normDest && thisLabels.length > 0 && oppLabels.length > 0) {
+          const matchesThis = matchesDirectionLabels(normDest, thisLabels);
+          const matchesOpp = matchesDirectionLabels(normDest, oppLabels);
+          if (matchesOpp && !matchesThis) continue;
+          if (matchesThis && !matchesOpp) {
+            kept.push(v);
+            continue;
+          }
+        }
+
+        // Layer 2: Bearing comparison against local corridor direction
+        const hasBearing = typeof v.bearing === 'number' && Number.isFinite(v.bearing);
+        if (hasBearing && stops.length >= 2) {
+          const nearStart = typeof firstStop.lat === 'number' && typeof firstStop.lng === 'number' &&
+            haversineKm(v.lat, v.lng, firstStop.lat, firstStop.lng) <= 0.12;
+          const nearEnd = typeof lastStop.lat === 'number' && typeof lastStop.lng === 'number' &&
+            haversineKm(v.lat, v.lng, lastStop.lat, lastStop.lng) <= 0.12;
+          if (nearStart || nearEnd) {
+            kept.push(v);
+            continue;
+          }
+          const routeBearing = getLocalRouteBearing(stops, nearestIdx);
+          if (routeBearing !== null) {
+            if (angleDiffDeg(v.bearing, routeBearing) > 125) continue;
+            kept.push(v);
+            continue;
+          }
+        }
+
+        // Layer 4: Last-resort SIRI-VM direction fallback
+        if (dir.dirId === 0 || dir.dirId === 1) {
+          const rawDir = String(v.direction || '').trim().toLowerCase();
+          let vDirId = null;
+          if (rawDir === 'outbound' || rawDir === 'out' || rawDir === '0' || rawDir === 'clockwise') {
+            vDirId = 0;
+          } else if (rawDir === 'inbound' || rawDir === 'in' || rawDir === '1' || rawDir === 'anticlockwise') {
+            vDirId = 1;
+          }
+          if (vDirId !== null && vDirId !== dir.dirId) continue;
+        }
+
+        kept.push(v);
+      }
+
+      return kept;
+    }
+
     function computeLiveGpsEstimatesForStop(route, dirIdx, stop, now = new Date()) {
       if (!route || !route.directions || !route.directions[dirIdx] || !stop) return [];
       const dir = route.directions[dirIdx];
@@ -2788,21 +2959,9 @@
       const targetIdx = stops.findIndex(s => s.id === stop.id);
       if (targetIdx < 0) return [];
 
-      // Identify opposite direction headsign (if any) to filter vehicles going the wrong way
-      const thisHead = String(dir.headsign || '').trim().toLowerCase();
-      const oppDir = (route.directions || []).find((d, i) => i !== dirIdx && !d.isVariant && d.dirId !== dir.dirId);
-      const oppHead = oppDir ? String(oppDir.headsign || '').trim().toLowerCase() : '';
-
+      const dirVehicles = filterVehiclesForDirection(route, dirIdx, cache.vehicles);
       const estimates = [];
-      for (const v of cache.vehicles) {
-        const vDest = String(v.destination || '').trim().toLowerCase();
-        if (vDest && thisHead && oppHead && thisHead !== oppHead) {
-          const kDest = vDest.slice(0, 6);
-          const matchesThis = thisHead.includes(kDest) || vDest.includes(thisHead.slice(0, 6));
-          const matchesOpp = oppHead.includes(kDest) || vDest.includes(oppHead.slice(0, 6));
-          if (matchesOpp && !matchesThis) continue;
-        }
-
+      for (const v of dirVehicles) {
         let nearestIdx = -1;
         let minDistKm = Infinity;
         for (let i = 0; i < stops.length; i++) {
@@ -3534,10 +3693,13 @@
       const cache = state.liveVehiclesByRoute[route.id];
       if (!cache || !cache.vehicles || cache.vehicles.length === 0) return;
 
+      const dirVehicles = filterVehiclesForDirection(route, state.directionIdx, cache.vehicles);
+      if (dirVehicles.length === 0) return;
+
       const bg = route.color || '#4F46E5';
       const fg = route.textColor || '#FFFFFF';
 
-      cache.vehicles.forEach(v => {
+      dirVehicles.forEach(v => {
         const rot = typeof v.bearing === 'number' ? v.bearing : 0;
         const arrowHtml = typeof v.bearing === 'number'
           ? `<span style="display:inline-block;transform:rotate(${rot}deg);font-size:9px;margin-left:2px;">▲</span>`
@@ -5423,7 +5585,10 @@
 
       const liveState = state.liveVehiclesByRoute[route.id];
       const variantActive = isVariantActiveNow(dir);
-      const liveCount = (variantActive && liveState && liveState.vehicles) ? liveState.vehicles.length : 0;
+      const liveVehiclesForDir = (variantActive && liveState && liveState.vehicles)
+        ? filterVehiclesForDirection(route, state.directionIdx, liveState.vehicles)
+        : [];
+      const liveCount = liveVehiclesForDir.length;
 
       let livePillHtml = '';
       if (!variantActive) {
