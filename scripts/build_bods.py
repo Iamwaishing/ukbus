@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -22,7 +23,7 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN Builder v4.3 (Adaptive 6-Stream Full-Power Edition)
+# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.4
 # - Primary source: DfT BODS GTFS (all UK or regional feed)
 # - Backfill source: Traveline National Dataset (TNDS) via curl FTP + DfT NaPTAN
 # - AdaptiveConcurrencyController starts at max 6 parallel FTP streams and
@@ -30,12 +31,13 @@ from zoneinfo import ZoneInfo
 #   concurrent connection ceiling (e.g. FTP 421 / too many connections).
 # - Queries archive sizes first and schedules largest archives first (LPT) so
 #   all 11 GB regions finish together in minimal wall-clock time (~9-15 mins).
-# - Removes the 300s single-file cutoff (uses 1200s max + 45s stall detection)
-#   and streams completed archives directly into XML parsing via as_completed().
 # - Zero-loss byte pre-screening skips already-covered BODS XMLs in ~0.1ms.
 # - 7-day independent UK schedule (Europe/London), per-stop exact times,
 #   mid-route starts, short workings, special detour variants, bank holidays,
 #   and school ServicedOrganisations calendars.
+# - NEW in v4.4: Exports compact UK-wide P2P spatial tiles (_site/data/p2p/)
+#   and UK Hopper/Fare scheme classification (Bee Network, TfL, Lothian, etc.)
+#   for zero-server-cost point-to-point journey planning in the browser.
 # ==============================================================================
 
 FEED_SCOPE = os.environ.get("BODS_FEED", "all").strip() or "all"
@@ -60,6 +62,11 @@ TIME_BUDGET_SECS = 38 * 60
 
 OUT_DIR = Path("_site/data")
 ROUTES_DIR = OUT_DIR / "routes"
+P2P_DIR = OUT_DIR / "p2p"
+
+# P2P Spatial Grid resolution (~27.8 km x ~26-28 km across UK latitudes)
+P2P_LAT_STEP = 0.25
+P2P_LNG_STEP = 0.40
 
 DEP_NONE = 65535
 UK_TZ = ZoneInfo("Europe/London")
@@ -101,6 +108,152 @@ def classify_region(lat, lng):
     if 51.36 <= lat <= 51.56 and -2.72 <= lng <= -2.45:
         return "bristol", ""
     return "other_uk", ""
+
+
+def classify_fare_scheme(region, operator, all_coords):
+    """
+    Classify route into a UK fare / Hopper transfer scheme for P2P fare calculation:
+      - 'bee'     : Greater Manchester Bee Network (£2 single, 60-min free Hopper, £5 daily cap)
+      - 'tfl'     : London TfL buses (£1.85 single, 60-min free Hopper, £5.55 daily cap)
+      - 'lothian' : Edinburgh Lothian daytime buses (£2.40 single, £5.70 TapTapCap)
+      - 'coach'   : Commercial intercity / airport coaches (excluded from local bus caps)
+      - 'scot'    : Other Scotland bus services
+      - 'wales'   : Wales bus services
+      - 'eng_cap' : England national bus fare cap (£3 -> £2 from 2027-01-01)
+    """
+    n = (operator or "").lower()
+
+    if any(
+        k in n
+        for k in [
+            "national express",
+            "megabus",
+            "flixbus",
+            "scottish citylink",
+            "oxford tube",
+            "green line",
+            "airlink",
+            "airport express",
+        ]
+    ):
+        return "coach"
+
+    # 1. Greater Manchester Bee Network (check Metroline Manchester before London Metroline)
+    if any(
+        k in n
+        for k in [
+            "bee network",
+            "tfgm",
+            "go north west",
+            "diamond bus north west",
+            "first manchester",
+            "stagecoach manchester",
+            "metroline manchester",
+        ]
+    ):
+        return "bee"
+
+    # 2. London TfL
+    if any(
+        k in n
+        for k in [
+            "transport for london",
+            "tfl",
+            "london general",
+            "london central",
+            "london united",
+            "london sovereign",
+            "metroline travel",
+            "metroline west",
+            "arriva london",
+            "stagecoach london",
+            "east london",
+            "selkent",
+            "abellio london",
+            "transport uk london",
+            "blue triangle",
+            "docklands buses",
+            "go-ahead london",
+            "ratp dev transit london",
+            "sullivan buses",
+        ]
+    ):
+        return "tfl"
+    if region == "london" and ("london" in n or "metroline" in n):
+        return "tfl"
+
+    # 3. Remaining Greater Manchester local services (exclude cross-border non-franchised operators)
+    non_bee_gm = [
+        "stagecoach merseyside",
+        "blackburn",
+        "burnley",
+        "transdev",
+        "rosso",
+        "preston bus",
+        "high peak",
+        "trentbarton",
+        "arriva merseyside",
+        "arriva north west",
+        "warrington's own",
+        "warringtons own",
+        "d&g bus",
+    ]
+    if region == "manchester" and not any(k in n for k in non_bee_gm):
+        if all_coords:
+            in_gm = sum(
+                1
+                for lat, lng in all_coords
+                if 53.32 <= lat <= 53.69 and -2.75 <= lng <= -1.95
+            )
+            if (in_gm / len(all_coords)) >= 0.75:
+                return "bee"
+
+    # 4. Edinburgh Lothian Buses
+    if "lothian" in n:
+        return "lothian"
+
+    # 5. Wales
+    if any(
+        k in n
+        for k in [
+            "cardiff bus",
+            "newport bus",
+            "stagecoach south wales",
+            "first cymru",
+            "arriva buses wales",
+            "trawscymru",
+            "cymru",
+            "nat group",
+        ]
+    ):
+        return "wales"
+
+    # 6. Scotland
+    if region == "edinburgh" or any(
+        k in n
+        for k in [
+            "mcgills",
+            "mcgill's",
+            "first glasgow",
+            "first aberdeen",
+            "first scotland",
+            "stagecoach east scotland",
+            "stagecoach west scotland",
+            "stagecoach highlands",
+            "west coast motors",
+            "borders buses",
+            "ember",
+            "xplore dundee",
+        ]
+    ):
+        return "scot"
+    if all_coords:
+        avg_lat = sum(lat for lat, _ in all_coords) / len(all_coords)
+        if avg_lat >= 55.85:
+            return "scot"
+
+    # 7. Default: England national bus fare cap
+    return "eng_cap"
 
 
 def operator_color(op_name):
@@ -225,7 +378,7 @@ def fetch_uk_bank_holidays(date_objs):
     tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
     target_isos = {d.isoformat() for d, _, _ in date_objs}
     try:
-        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.3"})
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.4"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
@@ -275,7 +428,7 @@ def download_naptan_stops():
     t0 = time.monotonic()
     try:
         log(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
-        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.3"})
+        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.4"})
         with urllib.request.urlopen(req, timeout=120) as resp, open(csv_path, "wb") as f:
             while True:
                 chunk = resp.read(1024 * 1024)
@@ -619,6 +772,172 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
     return main_dir, variants_out
 
 
+def extract_p2p_schedule_stats(d_obj):
+    """
+    Summarise a main direction's 7-day timetable into lightweight metadata for P2P
+    pre-filtering: (dow_mask, first_origin_min, last_origin_min, typical_headway_min).
+    """
+    dm = 0
+    best_t = []
+    best_off = 0
+    for st in d_obj.get("stops", []):
+        t_arr = st.get("t") or []
+        if len(t_arr) > len(best_t):
+            best_t = t_arr
+            best_off = st.get("offsetMins", 0)
+        for ent in t_arr:
+            dm |= ent[1]
+
+    if not best_t or dm == 0:
+        return dm, -1, -1, 30
+
+    # Pick the single active weekday bit with the most departures to compute true headway
+    best_bit = 0
+    best_cnt = -1
+    for wd in range(7):
+        bit = 1 << wd
+        if (dm & bit) == 0:
+            continue
+        cnt = sum(1 for ent in best_t if (ent[1] & bit) != 0)
+        if cnt > best_cnt:
+            best_cnt = cnt
+            best_bit = bit
+
+    all_norm = sorted({max(0, ent[0] - best_off) for ent in best_t if ent[1]})
+    first_m = all_norm[0] if all_norm else -1
+    last_m = all_norm[-1] if all_norm else -1
+
+    day_deps = sorted({max(0, ent[0] - best_off) for ent in best_t if (ent[1] & best_bit) != 0})
+    gaps = [
+        day_deps[i + 1] - day_deps[i]
+        for i in range(len(day_deps) - 1)
+        if 2 <= (day_deps[i + 1] - day_deps[i]) <= 120
+    ]
+    if gaps:
+        gaps.sort()
+        hw = gaps[len(gaps) // 2]
+    elif len(day_deps) >= 2:
+        hw = max(5, min(90, int(round((day_deps[-1] - day_deps[0]) / max(1, len(day_deps) - 1)))))
+    else:
+        hw = 60
+
+    return dm, first_m, last_m, max(4, min(90, int(hw)))
+
+
+def write_p2p_tiles(p2p_collector, stops_list, today_str):
+    """
+    Partition collected main route directions into UK-wide geographic spatial tiles
+    (_site/data/p2p/{tx}_{ty}.json) + grid_meta.json for fast client-side P2P routing.
+    """
+    t0 = time.monotonic()
+    shutil.rmtree(P2P_DIR, ignore_errors=True)
+    P2P_DIR.mkdir(parents=True, exist_ok=True)
+
+    tile_routes = defaultdict(list)
+    for rec in p2p_collector:
+        pts = rec[12]
+        touched = set()
+        for i in range(0, len(pts), 2):
+            _, _, _, lat, lng = stops_list[pts[i]]
+            tx = int(math.floor(lat / P2P_LAT_STEP))
+            ty = int(math.floor(lng / P2P_LNG_STEP))
+            touched.add((tx, ty))
+        for tk in touched:
+            tile_routes[tk].append(rec)
+
+    tile_keys = []
+    total_bytes = 0
+    for tx, ty in sorted(tile_routes.keys()):
+        tkey = f"{tx}_{ty}"
+        tile_keys.append(tkey)
+
+        local_stops = []
+        g2l_stop = {}
+        local_ops = []
+        op2i = {}
+        routes_out = []
+
+        for (
+            clean_id,
+            dir_idx,
+            number,
+            headsign,
+            operator,
+            bg,
+            fg,
+            fare_scheme,
+            dm,
+            first_m,
+            last_m,
+            hw,
+            pts,
+        ) in tile_routes[(tx, ty)]:
+            op_idx = op2i.get(operator)
+            if op_idx is None:
+                op_idx = len(local_ops)
+                local_ops.append(operator)
+                op2i[operator] = op_idx
+
+            local_pts = []
+            for i in range(0, len(pts), 2):
+                g_sidx = pts[i]
+                off = pts[i + 1]
+                l_sidx = g2l_stop.get(g_sidx)
+                if l_sidx is None:
+                    sid, sname, sind, slat, slng = stops_list[g_sidx]
+                    l_sidx = len(local_stops)
+                    local_stops.append([sid, sname, sind, slat, slng])
+                    g2l_stop[g_sidx] = l_sidx
+                local_pts.append(l_sidx)
+                local_pts.append(off)
+
+            routes_out.append([
+                clean_id,
+                dir_idx,
+                number,
+                headsign,
+                op_idx,
+                bg,
+                fg,
+                fare_scheme,
+                dm,
+                first_m,
+                last_m,
+                hw,
+                local_pts,
+            ])
+
+        tile_obj = {
+            "v": 1,
+            "t": tkey,
+            "ops": local_ops,
+            "s": local_stops,
+            "r": routes_out,
+        }
+        tile_path = P2P_DIR / f"{tkey}.json"
+        with open(tile_path, "w", encoding="utf-8") as f:
+            json.dump(tile_obj, f, ensure_ascii=False, separators=(",", ":"))
+        total_bytes += tile_path.stat().st_size
+
+    grid_meta = {
+        "v": 1,
+        "generatedDate": today_str,
+        "latStep": P2P_LAT_STEP,
+        "lngStep": P2P_LNG_STEP,
+        "tileCount": len(tile_keys),
+        "routeDirsCount": len(p2p_collector),
+        "tiles": tile_keys,
+    }
+    with open(P2P_DIR / "grid_meta.json", "w", encoding="utf-8") as f:
+        json.dump(grid_meta, f, ensure_ascii=False, separators=(",", ":"))
+
+    log(
+        f"Wrote {len(tile_keys):,} P2P spatial tiles ({len(p2p_collector):,} main route directions, "
+        f"{total_bytes / (1024 * 1024):.1f} MB raw) in {time.monotonic() - t0:.1f}s"
+    )
+    return len(tile_keys), len(p2p_collector)
+
+
 def write_route_artifacts(
     source_prefix,
     raw_id,
@@ -631,10 +950,12 @@ def write_route_artifacts(
     route_summaries,
     prefix_index_records,
     bods_line_stops=None,
+    stop_id_to_idx=None,
+    p2p_collector=None,
 ):
     """
     Write individual route JSON and register in route_summaries, prefix_index_records,
-    and bods_line_stops for deduplication.
+    bods_line_stops for deduplication, and p2p_collector for spatial tile export.
     """
     all_dirs = main_dirs + var_dirs
     if not all_dirs:
@@ -675,6 +996,7 @@ def write_route_artifacts(
         if region == "other_uk" and r_c != "other_uk":
             region, subregion = r_c, sub_c
 
+    fare_scheme = classify_fare_scheme(region, operator, all_coords)
     bg, fg = operator_color(operator)
     base_id = f"{source_prefix}-{safe_filename(raw_id)}"
     clean_id = base_id
@@ -690,6 +1012,7 @@ def write_route_artifacts(
         "region": region,
         "subregion": subregion,
         "operator": operator,
+        "fareScheme": fare_scheme,
         "color": bg,
         "textColor": fg,
         "source": source_prefix,
@@ -699,6 +1022,33 @@ def write_route_artifacts(
 
     with open(ROUTES_DIR / f"{clean_id}.json", "w", encoding="utf-8") as f:
         json.dump(route_obj, f, ensure_ascii=False, separators=(",", ":"))
+
+    # Collect compact main directions for UK-wide P2P spatial tiles
+    if p2p_collector is not None and stop_id_to_idx is not None:
+        for dir_idx, d_obj in enumerate(main_dirs):
+            pts = []
+            for st in d_obj.get("stops", []):
+                s_idx = stop_id_to_idx.get(st["id"])
+                if s_idx is not None:
+                    pts.append(s_idx)
+                    pts.append(int(st.get("offsetMins", 0)))
+            if len(pts) >= 4:
+                dm, first_m, last_m, hw = extract_p2p_schedule_stats(d_obj)
+                p2p_collector.append((
+                    clean_id,
+                    dir_idx,
+                    number,
+                    d_obj.get("headsign", ""),
+                    operator,
+                    bg,
+                    fg,
+                    fare_scheme,
+                    dm,
+                    first_m,
+                    last_m,
+                    hw,
+                    tuple(pts),
+                ))
 
     out_head = main_dirs[0]["headsign"] if len(main_dirs) > 0 else all_dirs[0]["headsign"]
     in_head = main_dirs[1]["headsign"] if len(main_dirs) > 1 else ""
@@ -1808,6 +2158,7 @@ def merge_tnds_backfill(
     used_clean_ids,
     route_summaries,
     prefix_index_records,
+    p2p_collector,
 ):
     if not TNDS_USER or not TNDS_PASS:
         log("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
@@ -1916,6 +2267,8 @@ def merge_tnds_backfill(
                                 route_summaries,
                                 prefix_index_records,
                                 bods_line_stops=bods_line_stops,
+                                stop_id_to_idx=stop_id_to_idx,
+                                p2p_collector=p2p_collector,
                             )
                             if ok:
                                 tnds_written += 1
@@ -1960,7 +2313,7 @@ def merge_tnds_backfill(
 
 
 # ==============================================================================
-# MAIN PIPELINE: BODS GTFS -> TNDS BACKFILL -> STATIC JSON OUTPUTS
+# MAIN PIPELINE: BODS GTFS -> TNDS BACKFILL -> P2P TILES -> STATIC JSON OUTPUTS
 # ==============================================================================
 
 def main():
@@ -1978,7 +2331,7 @@ def main():
     zip_path = Path("bods_gtfs.zip")
     t_bods_dl = time.monotonic()
     log(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.3"})
+    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.4"})
     with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
         while True:
             chunk = resp.read(1024 * 1024)
@@ -2243,11 +2596,12 @@ def main():
     gc.collect()
     log(f"Grouped {len(routes_patterns):,} BODS routes into corridor patterns ({time.monotonic() - t_grp:.1f}s)")
 
-    # 8. Write BODS route JSONs + build BODS deduplication index
+    # 8. Write BODS route JSONs + build BODS deduplication index & P2P collector
     used_clean_ids = set()
     route_summaries = []
     prefix_index_records = []
     bods_line_stops = defaultdict(set)
+    p2p_collector = []
 
     bods_written = 0
     bods_variants = 0
@@ -2280,6 +2634,8 @@ def main():
             route_summaries,
             prefix_index_records,
             bods_line_stops=bods_line_stops,
+            stop_id_to_idx=stop_id_to_idx,
+            p2p_collector=p2p_collector,
         )
         if ok:
             bods_written += 1
@@ -2305,12 +2661,18 @@ def main():
         used_clean_ids,
         route_summaries,
         prefix_index_records,
+        p2p_collector,
     )
 
     total_written = bods_written + tnds_written
     total_variants = bods_variants + tnds_variants
 
-    # 10. Pre-sort Routes Summary on server, then write Prefix Index, Routes Summary & Metadata JSONs
+    # 10. Export UK-wide P2P Spatial Tiles (_site/data/p2p/) for Journey Planner
+    p2p_tiles_count, p2p_dirs_count = write_p2p_tiles(p2p_collector, stops_list, today_str)
+    del p2p_collector
+    gc.collect()
+
+    # 11. Pre-sort Routes Summary on server, then write Prefix Index, Routes Summary & Metadata JSONs
     route_summaries.sort(key=natural_route_sort_key)
 
     with open(OUT_DIR / "prefix_index.json", "w", encoding="utf-8") as f:
@@ -2329,6 +2691,8 @@ def main():
         "tndsRegionsFailed": tnds_failed,
         "totalRoutes": total_written,
         "variantsCount": total_variants,
+        "p2pTiles": p2p_tiles_count,
+        "p2pRouteDirs": p2p_dirs_count,
     }
     with open(OUT_DIR / "meta.json", "w", encoding="utf-8") as f:
         json.dump(meta_out, f, ensure_ascii=False, separators=(",", ":"))
@@ -2336,7 +2700,8 @@ def main():
     log(
         f"DONE in {time.monotonic() - t_all:.1f}s! Total {total_written:,} routes "
         f"(BODS: {bods_written:,}, TNDS backfill: +{tnds_written:,} across {len(tnds_done)}/11 regions; "
-        f"+{total_variants:,} special detour variants), {len(prefix_index_records):,} prefix records."
+        f"+{total_variants:,} special detour variants), {p2p_tiles_count:,} P2P spatial tiles, "
+        f"{len(prefix_index_records):,} prefix records."
     )
 
 
