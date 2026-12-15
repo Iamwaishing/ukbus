@@ -184,6 +184,10 @@
     input, textarea, select {
       font-size: 16px !important;
     }
+    input::placeholder, textarea::placeholder {
+      font-size: 12px !important;
+      font-weight: 500;
+    }
 
     /* Pure OpenStreetMap Dark Mode Filter */
     .dark .osm-dark-filter .leaflet-tile-pane {
@@ -424,6 +428,20 @@
     }
     .ptr-ready-pop {
       animation: ptrPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* P2P Inline Falling Dropdown & Keyboard-Safe Scroll */
+    @keyframes p2pDropFade {
+      from { opacity: 0; transform: translateY(-6px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .p2p-dropdown-fall {
+      animation: p2pDropFade 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .p2p-dropdown-scroll {
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
     }
   </style>
 </head>
@@ -688,13 +706,6 @@
   <div id="timetable-modal" class="hidden fixed inset-0 z-[1120] bg-slate-950/60 backdrop-blur-[3px] flex items-end sm:items-center justify-center sm:p-4" onclick="if(event.target===this) closeStopTimetableModal()">
     <div id="timetable-sheet" class="tt-sheet-enter theme-card w-full sm:max-w-lg max-h-[84vh] rounded-t-[28px] sm:rounded-3xl border-t sm:border shadow-2xl flex flex-col overflow-hidden">
       <!-- Rendered dynamically by renderStopTimetableModal() -->
-    </div>
-  </div>
-
-  <!-- UK Postcode / Place Search Picker Modal (P2P Journey Planner) -->
-  <div id="p2p-picker-modal" class="hidden fixed inset-0 z-[1130] bg-slate-950/60 backdrop-blur-[3px] flex items-end sm:items-center justify-center sm:p-4" onclick="if(event.target===this) closeP2pPicker()">
-    <div id="p2p-picker-sheet" class="tt-sheet-enter theme-card w-full sm:max-w-lg max-h-[82vh] rounded-t-[28px] sm:rounded-3xl border-t sm:border shadow-2xl flex flex-col overflow-hidden">
-      <!-- Rendered dynamically by renderP2pPickerModal() -->
     </div>
   </div>
 
@@ -1022,7 +1033,6 @@
         bods_tnds_regions_label: 'TNDS 補齊覆蓋',
         bods_tnds_complete: '11/11 區完整',
         bods_tnds_partial: '區已載入',
-        bods_tnds_missing: '未完成',
         bods_tnds_sources_label: '路線來源分佈',
         variant_main: '常規主線',
         variant_via_prefix: '特別經 ',
@@ -1166,15 +1176,11 @@
         update_banner_btn: '立即更新',
         update_banner_dismissed: '已暫時收起，可隨時於設定頁檢查更新',
         tab_plan: '規劃',
-        p2p_title: '點對點巴士規劃',
         p2p_origin_lbl: '起點 · 英國 Postcode / 地點',
         p2p_dest_lbl: '終點 · 英國 Postcode / 地點',
-        p2p_tap_to_pick: '點選輸入 Postcode、街名或地標...',
         p2p_my_location: '我的目前位置 (GPS)',
         p2p_home_lbl: '屋企',
         p2p_work_lbl: '公司',
-        p2p_set_home: '設目前地點為屋企',
-        p2p_set_work: '設目前地點為公司',
         p2p_saved_home: '已儲存為「屋企」常用地點（本地）',
         p2p_saved_work: '已儲存為「公司」常用地點（本地）',
         p2p_sort_cheapest: '💰 最慳 / Hopper',
@@ -1183,12 +1189,6 @@
         p2p_sort_walk: '🚶 最少步行',
         p2p_searching: '正在載入英國空間格仔並計算路線...',
         p2p_found_count: '搵到 {n} 個方案',
-        p2p_demo_mode_tag: '示範格仔模式（部署新建置後自動轉全英數據）',
-        p2p_live_tiles_tag: '全英 BODS+TNDS 格仔',
-        p2p_empty_prompt_title: '輸入起點同終點，即刻幫你搵車計 Hopper 優惠',
-        p2p_empty_prompt_desc: '支援全英 Postcode（如 BL1 6QS、M1 1AE）、商場、醫院或車站名，自動計算大曼徹斯特 Bee Network 及倫敦 TfL 60 分鐘免費轉乘。',
-        p2p_quick_demos: '快捷實景示範（一撳試算）：',
-        p2p_no_results: '搵唔到合適嘅直達或 1 次轉乘巴士方案（可能起終點距離巴士站較遠或該區暫未收錄）。',
         p2p_no_direct: '此起終點暫無直達巴士，請切換「💰 最慳 / Hopper」或「⚡ 最快」查看 1 次轉乘方案。',
         p2p_direct_tag: '直達',
         p2p_approx_min: '約 {m} 分鐘',
@@ -1201,12 +1201,8 @@
         p2p_hopper_warn: '近 60 分鐘時限（約 {hop} 分鐘）',
         p2p_hopper_expired: '預計超過 60 分鐘時限（分開計費）',
         p2p_cross_op: '跨營辦商 · 無 Hopper',
-        p2p_picker_origin_title: '選擇起點（英國 Postcode / 地點）',
-        p2p_picker_dest_title: '選擇終點（英國 Postcode / 地點）',
-        p2p_picker_placeholder: '輸入 Postcode（如 BL1 1SE）或地點名...',
         p2p_picker_searching: '搜尋英國地址中...',
         p2p_picker_no_match: '搵唔到相關英國地點，請試輸入 Postcode 或附近市鎮名',
-        p2p_picker_free_note: '免費免 API Key · 覆蓋全英',
         p2p_view_full_line: '睇全線',
         p2p_walk_to_stop: '步行 {dist} 前往巴士站',
         p2p_walk_to_dest: '步行 {dist} 到達目的地',
@@ -1217,17 +1213,47 @@
         p2p_show_stops: '展開車站',
         p2p_hide_stops: '收起車站',
         p2p_fare_card_title: '英國車費與 Hopper 轉乘計法',
-        p2p_hop_window_lbl: '預計第 2 程拍卡時間（由首程上車計）',
-        p2p_hop_ok_note: '✅ 符合 60 分鐘內免費轉乘！請用同一張 Contactless 銀行卡 / Apple Pay 拍卡，第 2 程自動扣 £0.00。',
-        p2p_hop_warn_note: '⚠️ 預計第 {hop} 分鐘拍卡（接近 60 分鐘上限），若首程塞車超時將改收第 2 程正價。',
-        p2p_hop_expired_note: 'ℹ️ 首程車程加轉車預計超過 60 分鐘 Hopper 窗口，兩程需分開計費。',
-        p2p_cross_op_note: 'ℹ️ 兩程屬不同票務網絡（{op1} → {op2}），唔適用 60 分鐘 Hopper 免費轉乘，需分開拍卡計費。',
         p2p_daily_cap: '同卡當日封頂上限 (Daily Cap)：{cap}',
         p2p_fare_disclaimer: '車費上限及 Hopper 優惠僅供參考，實際金額以車上拍卡機／營辦商為準。',
         p2p_fare_est_lbl: '預計實付',
         p2p_swapped_toast: '已反轉起點與終點',
         p2p_map_direct_pill: '直達 {num} · 步行 {w} 分鐘 + 車程 {r} 分鐘',
         p2p_map_xfer_pill: '1 次轉乘：{n1} → {n2}（於 {hub} 轉車）',
+        p2p_map_multi_pill: '{n} 次轉乘：{chain}（{hubs}）',
+        p2p_input_placeholder: '輸入 Postcode（如 BL1 7BD）或地點...',
+        p2p_sort_fewest: '🔁 最少轉乘',
+        p2p_xfer_1_tag: '轉乘 1 次',
+        p2p_xfer_2_tag: '轉乘 2 次',
+        p2p_xfer_chain: '轉乘：{hubs} · 總步行 {w} 分鐘',
+        p2p_xfer_step_title: '第 {idx} 次轉乘：{hub}',
+        p2p_no_results_v2: '搵唔到合適嘅直達、1 次或 2 次轉乘巴士方案（可能起終點距離巴士站較遠或該區暫未收錄）。',
+        p2p_live_tiles_v2: '全英 BODS+TNDS 格仔 · 支援最多 2 次轉乘',
+        p2p_demo_tiles_v2: '示範格仔模式 · 支援最多 2 次轉乘',
+        p2p_empty_title_v2: '輸入起點同終點即可規劃路線',
+        p2p_empty_desc_v2: '支援全英 Postcode、商場、醫院及機場，自動運算直達、1 次或 2 次轉乘，並計出 Bee Network / TfL 60 分鐘免費轉乘與日上限。',
+        p2p_gps_chip: '我的位置',
+        p2p_not_set_short: '去設定',
+        p2p_dd_type_hint: '直接輸入英國 Postcode 或地標，即時顯示搜尋結果',
+        p2p_dd_setup_places: '⚙️ 前往設定頁設定「家」或「公司」地址',
+        p2p_dd_hide_kb: '⌄ 收起鍵盤睇更多結果',
+        p2p_dd_scroll_hint: '向上碌自動收起鍵盤',
+        p2p_tap_timeline: '拍卡時間線（同一張 Contactless 卡）：',
+        p2p_tap_first_hopper: '首程拍卡開啟 60 分鐘 Hopper',
+        p2p_tap_free_hopper: '{m} 分鐘內轉車 · Hopper 免費！',
+        p2p_tap_warn_hopper: '{m} 分鐘內轉車（近 60 分鐘時限）',
+        p2p_tap_new_hopper: '距首程逾 60 分鐘 · 開啟新 60 分鐘 Hopper',
+        p2p_tap_daily_cap: '已達同卡當日封頂上限 (Daily Cap) · 免費！',
+        p2p_tap_standard: '獨立計費（{scheme}）',
+        p2p_settings_places_title: '常用規劃地點（家 / 公司）',
+        p2p_settings_places_desc: '設定後會直接顯示喺「規劃」頁起終點輸入框，一撳即填（純本機儲存，無需帳號）。',
+        p2p_settings_home_ph: '搜尋「家」嘅英國 Postcode 或地址...',
+        p2p_settings_work_ph: '搜尋「公司」嘅英國 Postcode 或地址...',
+        p2p_settings_not_set: '尚未設定',
+        p2p_settings_change: '更改',
+        p2p_settings_clear: '清除',
+        p2p_settings_back_plan: '返回「規劃」頁使用 →',
+        p2p_settings_cleared: '已清除常用地點',
+        p2p_goto_settings_toast: '請先喺設定頁設定「{slot}」地址',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
@@ -1287,7 +1313,6 @@
         bods_tnds_regions_label: 'TNDS Backfill Coverage',
         bods_tnds_complete: '11/11 Regions',
         bods_tnds_partial: 'regions loaded',
-        bods_tnds_missing: 'Skipped',
         bods_tnds_sources_label: 'Route Sources',
         variant_main: 'Main Route',
         variant_via_prefix: 'Special via ',
@@ -1431,15 +1456,11 @@
         update_banner_btn: 'Update',
         update_banner_dismissed: 'Hidden for now — update anytime in Settings',
         tab_plan: 'Plan',
-        p2p_title: 'UK Bus Journey Planner',
         p2p_origin_lbl: 'From · UK Postcode / Place',
         p2p_dest_lbl: 'To · UK Postcode / Place',
-        p2p_tap_to_pick: 'Tap to enter postcode, street or landmark...',
         p2p_my_location: 'My Current Location (GPS)',
         p2p_home_lbl: 'Home',
         p2p_work_lbl: 'Work',
-        p2p_set_home: 'Save as Home',
-        p2p_set_work: 'Save as Work',
         p2p_saved_home: 'Saved as Home (local storage)',
         p2p_saved_work: 'Saved as Work (local storage)',
         p2p_sort_cheapest: '💰 Cheapest / Hopper',
@@ -1448,12 +1469,6 @@
         p2p_sort_walk: '🚶 Least Walk',
         p2p_searching: 'Loading UK spatial tiles & routing...',
         p2p_found_count: '{n} option(s) found',
-        p2p_demo_mode_tag: 'Demo tiles (auto-switches to full UK after rebuild)',
-        p2p_live_tiles_tag: 'UK BODS+TNDS Tiles',
-        p2p_empty_prompt_title: 'Enter origin & destination for UK bus & Hopper fares',
-        p2p_empty_prompt_desc: 'Supports UK postcodes (e.g. BL1 6QS, M1 1AE), landmarks & stops with Bee Network & TfL 60-min free Hopper calculation.',
-        p2p_quick_demos: 'Quick UK examples (tap to try):',
-        p2p_no_results: 'No direct or 1-transfer bus routes found between these points.',
         p2p_no_direct: 'No direct bus found. Switch to Cheapest / Hopper or Fastest for 1-transfer options.',
         p2p_direct_tag: 'Direct',
         p2p_approx_min: '~{m} min',
@@ -1466,12 +1481,8 @@
         p2p_hopper_warn: 'Near 60m limit (~{hop} min)',
         p2p_hopper_expired: 'Exceeds 60m Hopper limit',
         p2p_cross_op: 'Cross-operator · No Hopper',
-        p2p_picker_origin_title: 'Select Origin (UK Postcode / Place)',
-        p2p_picker_dest_title: 'Select Destination (UK Postcode / Place)',
-        p2p_picker_placeholder: 'Type UK postcode (e.g. BL1 1SE) or place...',
         p2p_picker_searching: 'Searching UK places...',
         p2p_picker_no_match: 'No matching UK places found. Try a postcode or town name.',
-        p2p_picker_free_note: 'Free & keyless · UK-wide',
         p2p_view_full_line: 'View Line',
         p2p_walk_to_stop: 'Walk {dist} to bus stop',
         p2p_walk_to_dest: 'Walk {dist} to destination',
@@ -1482,17 +1493,47 @@
         p2p_show_stops: 'Show stops',
         p2p_hide_stops: 'Hide stops',
         p2p_fare_card_title: 'UK Fare & Hopper Transfer Breakdown',
-        p2p_hop_window_lbl: 'Est. 2nd tap-in time (from 1st boarding)',
-        p2p_hop_ok_note: '✅ Eligible for 60-min free Hopper transfer! Tap in with the same contactless card / Apple Pay for £0.00 2nd leg.',
-        p2p_hop_warn_note: '⚠️ Est. tap-in at {hop} min (close to 60-min limit). Delays past 60 min will charge a 2nd fare.',
-        p2p_hop_expired_note: 'ℹ️ First leg + transfer exceeds the 60-min Hopper window — fares charged separately.',
-        p2p_cross_op_note: 'ℹ️ Different fare schemes ({op1} → {op2}). 60-min Hopper free transfer does not apply.',
         p2p_daily_cap: 'Same-card Daily Cap: {cap}',
         p2p_fare_disclaimer: 'Fare caps & Hopper eligibility are estimates; actual charge depends on onboard reader / operator.',
         p2p_fare_est_lbl: 'Est. Fare',
         p2p_swapped_toast: 'Origin & destination swapped',
         p2p_map_direct_pill: 'Direct {num} · {w}m walk + {r}m ride',
         p2p_map_xfer_pill: '1 Transfer: {n1} → {n2} (via {hub})',
+        p2p_map_multi_pill: '{n} Transfers: {chain} ({hubs})',
+        p2p_input_placeholder: 'Type UK postcode (e.g. BL1 7BD) or place...',
+        p2p_sort_fewest: '🔁 Fewest Changes',
+        p2p_xfer_1_tag: '1 transfer',
+        p2p_xfer_2_tag: '2 transfers',
+        p2p_xfer_chain: 'Change at: {hubs} · {w} min walk',
+        p2p_xfer_step_title: 'Transfer {idx}: {hub}',
+        p2p_no_results_v2: 'No direct, 1-transfer or 2-transfer bus routes found between these points.',
+        p2p_live_tiles_v2: 'UK BODS+TNDS Tiles · Up to 2 Transfers',
+        p2p_demo_tiles_v2: 'Demo Tiles · Up to 2 Transfers',
+        p2p_empty_title_v2: 'Enter origin & destination to plan your bus trip',
+        p2p_empty_desc_v2: 'Supports UK postcodes, landmarks & airports with direct, 1-transfer and 2-transfer routing plus Bee Network & TfL Hopper fare caps.',
+        p2p_gps_chip: 'My Location',
+        p2p_not_set_short: 'Set up',
+        p2p_dd_type_hint: 'Type a UK postcode or place name for instant dropdown results',
+        p2p_dd_setup_places: '⚙️ Go to Settings to set up Home / Work addresses',
+        p2p_dd_hide_kb: '⌄ Hide keyboard to view more',
+        p2p_dd_scroll_hint: 'Scroll list to dismiss keyboard',
+        p2p_tap_timeline: 'Contactless Tap Timeline (Same Card):',
+        p2p_tap_first_hopper: '1st tap opens 60-min Hopper window',
+        p2p_tap_free_hopper: '{m} min elapsed — Free Hopper transfer!',
+        p2p_tap_warn_hopper: '{m} min elapsed (close to 60-min limit)',
+        p2p_tap_new_hopper: 'Past 60 mins — opens new 60-min Hopper',
+        p2p_tap_daily_cap: 'Same-card Daily Cap reached — Free!',
+        p2p_tap_standard: 'Standard fare ({scheme})',
+        p2p_settings_places_title: 'Saved Places (Home / Work)',
+        p2p_settings_places_desc: 'Saved addresses appear directly inside the Plan input box for 1-tap entry (stored locally on your device).',
+        p2p_settings_home_ph: 'Search UK postcode or address for Home...',
+        p2p_settings_work_ph: 'Search UK postcode or address for Work...',
+        p2p_settings_not_set: 'Not set yet',
+        p2p_settings_change: 'Change',
+        p2p_settings_clear: 'Clear',
+        p2p_settings_back_plan: 'Back to Plan Tab →',
+        p2p_settings_cleared: 'Cleared saved place',
+        p2p_goto_settings_toast: 'Please set your "{slot}" address in Settings first',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
@@ -2174,10 +2215,14 @@
         expandedLegs: {},
         gridMeta: null,
         tilesCache: {},
-        pickerTarget: null,
-        pickerQuery: '',
-        pickerResults: [],
-        pickerLoading: false,
+        activeInputField: null,
+        dropdownResults: [],
+        dropdownLoading: false,
+        keyboardVisible: false,
+        editingSettingSlot: null,
+        settingSearchQuery: '',
+        settingSearchResults: [],
+        settingSearchLoading: false,
         savedPlaces: loadStorage('ukbus_p2p_places_v1', { home: null, work: null })
       }
     };
@@ -4503,6 +4548,8 @@
 
     function switchTab(tab) {
       state.p2p.activeOptionId = null;
+      state.p2p.activeInputField = null;
+      state.p2p.editingSettingSlot = null;
       if (state.activeRouteId) {
         stopRouteLivePolling();
         state.activeRouteId = null;
@@ -5005,9 +5052,9 @@
         const opt = state.p2p.options.find(o => o.id === state.p2p.activeOptionId);
         if (opt && map) renderP2pOptionOnMap(opt, false);
       }
-      const p2pModal = document.getElementById('p2p-picker-modal');
-      if (p2pModal && !p2pModal.classList.contains('hidden')) {
-        renderP2pPickerModal();
+      state.p2p.activeInputField = null;
+      if (state.p2p.editingSettingSlot) {
+        renderP2pSettingDropdownOnly(state.p2p.editingSettingSlot);
       }
     }
 
@@ -5486,6 +5533,8 @@
       return `
         <div data-scroll-area class="flex-1 overflow-y-auto px-4 pb-6 space-y-4 max-w-2xl mx-auto w-full">
           <h1 class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white px-0.5 pt-3">${escapeHtml(t('tab_settings'))}</h1>
+
+          ${renderP2pSettingsPlacesCardHtml()}
 
           <!-- BODS Official Data Connection Card -->
           <div class="theme-card p-4 rounded-2xl border space-y-2.5">
@@ -5992,40 +6041,247 @@
     /**
      * 14B. UKBUS POINT-TO-POINT JOURNEY PLANNER + UK HOPPER FARE ENGINE
      */
-    const P2P_DEMO_SHORTCUTS = [
-      {
-        id: 'bolton_horwich',
-        labelZh: 'Oldhams Estate → Horwich, The Crown',
-        labelEn: 'Oldhams Estate → Horwich, The Crown',
-        subZh: '🐝 比較 534→575 (Bee Hopper £2) vs 534→125 (£5 跨公司)',
-        subEn: '🐝 Compare 534→575 (Bee Hopper £2) vs 534→125 (£5 cross-op)',
-        origin: { name: 'Oldhams Estate (Selkirk Rd)', postcode: 'BL1 6QS', lat: 53.6112, lng: -2.4468 },
-        dest: { name: 'Horwich, The Crown', postcode: 'BL6 7AA', lat: 53.5942, lng: -2.5446 }
-      },
-      {
-        id: 'farnworth_wigan',
-        labelZh: 'Farnworth → Wigan Bus Station',
-        labelEn: 'Farnworth → Wigan Bus Station',
-        subZh: '🐝 經 Bolton 轉車享 Bee Hopper 60 分鐘免費轉乘',
-        subEn: '🐝 Bee Network Hopper transfer via Bolton Interchange',
-        origin: { name: 'Farnworth Bus Station', postcode: 'BL4 9AA', lat: 53.5453, lng: -2.3991 },
-        dest: { name: 'Wigan Bus Station', postcode: 'WN1 1NU', lat: 53.5476, lng: -2.6334 }
-      },
-      {
-        id: 'bolton_manchester',
-        labelZh: 'Oldhams Estate → Manchester Piccadilly',
-        labelEn: 'Oldhams Estate → Manchester Piccadilly',
-        subZh: '🐝 534 → 36 全程 Bee Network £2.00 封頂',
-        subEn: '🐝 534 → 36 Bee Network £2.00 Hopper capped',
-        origin: { name: 'Oldhams Estate (Selkirk Rd)', postcode: 'BL1 6QS', lat: 53.6112, lng: -2.4468 },
-        dest: { name: 'Manchester Piccadilly Gardens', postcode: 'M1 1RG', lat: 53.4809, lng: -2.2370 }
-      }
-    ];
-
     function saveP2pPlaces() {
       try {
         localStorage.setItem('ukbus_p2p_places_v1', JSON.stringify(state.p2p.savedPlaces));
       } catch {}
+    }
+
+    /**
+     * Shared UK Free Keyless Geocoder (postcodes.io + Photon OSM)
+     * Reused by Settings (Home/Work setup) and Plan Tab inline dropdown.
+     */
+    async function fetchUkPlacesList(query) {
+      const q = String(query || '').trim();
+      if (q.length < 2) return [];
+      const results = [];
+      const seen = new Set();
+      const refPt = state.userLocation || BODS_CONFIG.defaultLocation;
+      const looksPostcode = /^[A-Z]{1,2}\d/i.test(q);
+
+      const addUnique = (item) => {
+        const key = `${String(item.name || '').toLowerCase()}__${String(item.postcode || '').toLowerCase()}`;
+        if (!item.name || seen.has(key)) return;
+        seen.add(key);
+        results.push(item);
+      };
+
+      const tasks = [];
+      if (looksPostcode) {
+        tasks.push(
+          fetch(`https://api.postcodes.io/postcodes?q=${encodeURIComponent(q)}&limit=5`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+              for (const pc of (data && data.result) || []) {
+                if (typeof pc.latitude !== 'number' || typeof pc.longitude !== 'number') continue;
+                addUnique({
+                  name: [pc.admin_ward, pc.admin_district].filter(Boolean).join(', ') || pc.postcode,
+                  postcode: pc.postcode,
+                  sub: pc.region || pc.country || 'UK Postcode',
+                  lat: pc.latitude,
+                  lng: pc.longitude
+                });
+              }
+            })
+            .catch(() => {})
+        );
+      }
+
+      tasks.push(
+        fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${refPt.lat.toFixed(4)}&lon=${refPt.lng.toFixed(4)}&bbox=-8.6,49.8,1.8,60.9&limit=6`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(data => {
+            for (const f of (data && data.features) || []) {
+              const p = f.properties || {};
+              const coords = f.geometry && f.geometry.coordinates;
+              if (!coords || coords.length < 2) continue;
+              const nm = p.name || p.street || p.city || '';
+              if (!nm) continue;
+              const sub = [p.street, p.district, p.city || p.county, p.postcode].filter(Boolean).join(', ');
+              addUnique({
+                name: nm,
+                postcode: p.postcode || '',
+                sub,
+                lat: coords[1],
+                lng: coords[0]
+              });
+            }
+          })
+          .catch(() => {})
+      );
+
+      await Promise.all(tasks);
+      return results.slice(0, 8);
+    }
+
+    /**
+     * Settings Tab: Saved Home / Work Addresses Setup (Inline Falling Dropdown)
+     */
+    let p2pSettingGeoTimer = null;
+
+    function startEditP2pSettingSlot(slot) {
+      state.p2p.editingSettingSlot = slot;
+      state.p2p.settingSearchQuery = '';
+      state.p2p.settingSearchResults = [];
+      state.p2p.settingSearchLoading = false;
+      renderPanel({ preserveScroll: true });
+      setTimeout(() => {
+        const inp = document.getElementById(`p2p-setting-inp-${slot}`);
+        if (inp) inp.focus();
+      }, 40);
+    }
+
+    function cancelEditP2pSettingSlot() {
+      state.p2p.editingSettingSlot = null;
+      state.p2p.settingSearchQuery = '';
+      state.p2p.settingSearchResults = [];
+      state.p2p.settingSearchLoading = false;
+      renderPanel({ preserveScroll: true });
+    }
+
+    function onP2pSettingInput(slot, val) {
+      state.p2p.settingSearchQuery = val;
+      clearTimeout(p2pSettingGeoTimer);
+      const q = String(val || '').trim();
+      if (q.length < 2) {
+        state.p2p.settingSearchResults = [];
+        state.p2p.settingSearchLoading = false;
+        renderP2pSettingDropdownOnly(slot);
+        return;
+      }
+      state.p2p.settingSearchLoading = true;
+      renderP2pSettingDropdownOnly(slot);
+      p2pSettingGeoTimer = setTimeout(async () => {
+        const list = await fetchUkPlacesList(q);
+        if (state.p2p.editingSettingSlot !== slot || state.p2p.settingSearchQuery.trim() !== q) return;
+        state.p2p.settingSearchResults = list;
+        state.p2p.settingSearchLoading = false;
+        renderP2pSettingDropdownOnly(slot);
+      }, 280);
+    }
+
+    function renderP2pSettingDropdownOnly(slot) {
+      const box = document.getElementById(`p2p-setting-dd-${slot}`);
+      if (!box) return;
+      const q = String(state.p2p.settingSearchQuery || '').trim();
+      if (q.length < 2) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      if (state.p2p.settingSearchLoading) {
+        box.innerHTML = `<div class="p-3 text-center text-xs text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_picker_searching'))}</div>`;
+        requestAnimationFrame(syncP2pDropdownGeometry);
+        return;
+      }
+      if (!state.p2p.settingSearchResults || state.p2p.settingSearchResults.length === 0) {
+        box.innerHTML = `<div class="p-3 text-center text-xs text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_picker_no_match'))}</div>`;
+        requestAnimationFrame(syncP2pDropdownGeometry);
+        return;
+      }
+      const kbOpen = isP2pSoftKeyboardOpen();
+      box.innerHTML = `
+        <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border" onscroll="onP2pDropdownScroll(this)">
+          ${state.p2p.settingSearchResults.map((r, i) => `
+            <button type="button" onmousedown="event.preventDefault()" onclick="pickP2pSettingResult('${slot}', ${i})"
+                    class="w-full text-left px-3 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(r.name)}</div>
+                <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(r.sub)}</div>
+              </div>
+              ${r.postcode ? `<span class="px-1.5 py-0.5 rounded theme-muted border text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(r.postcode)}</span>` : ''}
+            </button>`).join('')}
+        </div>
+        <div class="js-p2p-kb-footer ${kbOpen ? '' : 'hidden '}shrink-0 border-t theme-border theme-muted px-3 py-1.5 flex items-center justify-between gap-2">
+          <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(t('p2p_dd_scroll_hint'))}</span>
+          <button type="button" onmousedown="event.preventDefault()" onclick="dismissP2pKeyboardKeepDropdown()"
+                  class="shrink-0 px-2.5 py-1 rounded-lg theme-card border text-[11px] font-extrabold accent-text active:scale-95 transition">
+            ${escapeHtml(t('p2p_dd_hide_kb'))}
+          </button>
+        </div>`;
+      requestAnimationFrame(syncP2pDropdownGeometry);
+    }
+
+    function pickP2pSettingResult(slot, idx) {
+      const item = state.p2p.settingSearchResults[idx];
+      if (!item) return;
+      state.p2p.savedPlaces[slot] = {
+        name: item.name,
+        postcode: item.postcode || '',
+        lat: item.lat,
+        lng: item.lng
+      };
+      saveP2pPlaces();
+      state.p2p.editingSettingSlot = null;
+      state.p2p.settingSearchQuery = '';
+      state.p2p.settingSearchResults = [];
+      state.p2p.settingSearchLoading = false;
+      showToast(t(slot === 'home' ? 'p2p_saved_home' : 'p2p_saved_work'));
+      renderPanel({ preserveScroll: true });
+    }
+
+    function clearP2pSettingSlot(slot) {
+      state.p2p.savedPlaces[slot] = null;
+      saveP2pPlaces();
+      showToast(t('p2p_settings_cleared'));
+      renderPanel({ preserveScroll: true });
+    }
+
+    function renderP2pSettingsPlacesCardHtml() {
+      const renderSlotRow = (slot, icon, labelKey, phKey) => {
+        const val = state.p2p.savedPlaces[slot];
+        const editing = state.p2p.editingSettingSlot === slot;
+        const displayAddr = val
+          ? (val.name + (val.postcode && val.postcode !== val.name ? ` (${val.postcode})` : ''))
+          : t('p2p_settings_not_set');
+
+        return `
+          <div class="theme-muted rounded-2xl border p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-base shrink-0">${icon}</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(t(labelKey))}</div>
+                  ${!editing ? `<div class="text-[11px] ${val ? 'text-slate-700 dark:text-slate-200 font-semibold' : 'text-slate-400 dark:text-slate-500'} truncate mt-0.5">${escapeHtml(displayAddr)}</div>` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${editing
+                  ? `<button type="button" onclick="cancelEditP2pSettingSlot()" class="px-2.5 py-1 rounded-xl theme-card border text-[11px] font-bold text-slate-500 dark:text-slate-300">✕</button>`
+                  : `<button type="button" onclick="startEditP2pSettingSlot('${slot}')" class="px-2.5 py-1.5 rounded-xl accent-bg text-[11px] font-bold active:scale-95 transition">${escapeHtml(val ? t('p2p_settings_change') : t('p2p_not_set_short'))}</button>
+                     ${val ? `<button type="button" onclick="clearP2pSettingSlot('${slot}')" class="px-2 py-1.5 rounded-xl theme-card border text-[11px] font-bold text-rose-500 active:scale-95 transition">${escapeHtml(t('p2p_settings_clear'))}</button>` : ''}`
+                }
+              </div>
+            </div>
+
+            ${editing ? `
+              <div class="relative">
+                <input id="p2p-setting-inp-${slot}" type="text" autocomplete="off" spellcheck="false"
+                       value="${escapeHtml(state.p2p.settingSearchQuery)}"
+                       onfocus="this.scrollIntoView({ block: 'center', behavior: 'smooth' }); requestAnimationFrame(syncP2pDropdownGeometry); setTimeout(syncP2pDropdownGeometry, 300)"
+                       oninput="onP2pSettingInput('${slot}', this.value)"
+                       placeholder="${escapeHtml(t(phKey))}"
+                       class="theme-card accent-focus-ring w-full h-10 px-3 rounded-xl border text-xs font-semibold text-slate-900 dark:text-white" />
+                <div id="p2p-setting-dd-${slot}" class="hidden p2p-dropdown-fall mt-1.5 theme-card rounded-xl border shadow-xl overflow-hidden flex flex-col"></div>
+              </div>` : ''}
+          </div>`;
+      };
+
+      return `
+        <!-- Saved Places for Journey Planner (Home / Work) -->
+        <div class="theme-card p-4 rounded-2xl border space-y-3">
+          <div>
+            <div class="text-xs font-extrabold text-slate-800 dark:text-slate-100">${escapeHtml(t('p2p_settings_places_title'))}</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">${escapeHtml(t('p2p_settings_places_desc'))}</div>
+          </div>
+          ${renderSlotRow('home', '🏠', 'p2p_home_lbl', 'p2p_settings_home_ph')}
+          ${renderSlotRow('work', '💼', 'p2p_work_lbl', 'p2p_settings_work_ph')}
+          <button type="button" onclick="switchTab('plan')"
+                  class="accent-soft-bg accent-border accent-text w-full py-2.5 rounded-xl border text-xs font-extrabold active:scale-[0.99] transition">
+            ${escapeHtml(t('p2p_settings_back_plan'))}
+          </button>
+        </div>`;
     }
 
     function inferFallbackFareScheme(route) {
@@ -6104,25 +6360,32 @@
 
       const latStep = meta.latStep || 0.25;
       const lngStep = meta.lngStep || 0.40;
-      const minLat = Math.min(orig.lat, dest.lat) - 0.04;
-      const maxLat = Math.max(orig.lat, dest.lat) + 0.04;
-      const minLng = Math.min(orig.lng, dest.lng) - 0.06;
-      const maxLng = Math.max(orig.lng, dest.lng) + 0.06;
+      const minLat = Math.min(orig.lat, dest.lat) - 0.06;
+      const maxLat = Math.max(orig.lat, dest.lat) + 0.06;
+      const minLng = Math.min(orig.lng, dest.lng) - 0.08;
+      const maxLng = Math.max(orig.lng, dest.lng) + 0.08;
 
       const txMin = Math.floor(minLat / latStep);
       const txMax = Math.floor(maxLat / latStep);
       const tyMin = Math.floor(minLng / lngStep);
       const tyMax = Math.floor(maxLng / lngStep);
 
-      const needed = [];
+      // Collect intersecting tiles ordered closest to the origin-destination midpoint (supports longer cross-district 2-transfer trips)
+      const midLat = (orig.lat + dest.lat) / 2;
+      const midLng = (orig.lng + dest.lng) / 2;
+      const candidates = [];
       for (let tx = txMin; tx <= txMax; tx++) {
         for (let ty = tyMin; ty <= tyMax; ty++) {
           const key = `${tx}_${ty}`;
-          if (meta.tileSet.has(key) && needed.length < 12) {
-            needed.push(key);
-          }
+          if (!meta.tileSet.has(key)) continue;
+          const cLat = (tx + 0.5) * latStep;
+          const cLng = (ty + 0.5) * lngStep;
+          const d = haversineKm(midLat, midLng, cLat, cLng);
+          candidates.push({ key, d });
         }
       }
+      candidates.sort((a, b) => a.d - b.d);
+      const needed = candidates.slice(0, 24).map(c => c.key);
 
       const loaded = await Promise.all(needed.map(async (key) => {
         if (state.p2p.tilesCache[key]) return state.p2p.tilesCache[key];
@@ -6140,78 +6403,157 @@
     }
 
     /**
-     * UK Fare & 60-Min Hopper Calculation Engine (2026-2027 rules)
-     * Automatically switches England national fare cap from £3.00 -> £2.00 on 2027-01-01.
+     * UK Fare & 60-Min Multi-Leg Hopper Calculation Engine (2026-2027 rules)
+     * Supports 1, 2, or 3 bus legs (0, 1, or 2 transfers), rolling 60-min Bee/TfL
+     * Hopper windows, and same-card Daily Caps (£5.00 Bee, £5.55 TfL, £5.70 Lothian).
      */
     function getSingleFareForScheme(scheme, now = new Date()) {
       const is2027OrLater = now.getUTCFullYear() >= 2027;
       switch (scheme) {
-        case 'bee': return { fare: 2.00, label: 'Bee Network', cap: '£5.00', hopper: true, hopperName: '🐝 Bee Hopper' };
-        case 'tfl': return { fare: 1.85, label: 'TfL London', cap: '£5.55', hopper: true, hopperName: '🔴 TfL Hopper' };
-        case 'lothian': return { fare: 2.40, label: 'Lothian', cap: '£5.70 (TapTapCap)', hopper: false, hopperName: '' };
-        case 'scot': return { fare: 2.00, label: 'Scotland Bus', cap: '£5.50 est.', hopper: false, hopperName: '' };
-        case 'wales': return { fare: 2.50, label: 'Wales Bus', cap: '£5.50 est.', hopper: false, hopperName: '' };
-        case 'coach': return { fare: 5.00, label: 'Express Coach', cap: '—', hopper: false, hopperName: '' };
-        default: return { fare: is2027OrLater ? 2.00 : 3.00, label: 'England Cap', cap: 'Tap & Cap', hopper: false, hopperName: '' };
+        case 'bee': return { fare: 2.00, label: 'Bee Network', cap: '£5.00', capNum: 5.00, hopper: true, hopperName: '🐝 Bee Hopper' };
+        case 'tfl': return { fare: 1.85, label: 'TfL London', cap: '£5.55', capNum: 5.55, hopper: true, hopperName: '🔴 TfL Hopper' };
+        case 'lothian': return { fare: 2.40, label: 'Lothian', cap: '£5.70 (TapTapCap)', capNum: 5.70, hopper: false, hopperName: '' };
+        case 'scot': return { fare: 2.00, label: 'Scotland Bus', cap: '£5.50 est.', capNum: null, hopper: false, hopperName: '' };
+        case 'wales': return { fare: 2.50, label: 'Wales Bus', cap: '£5.50 est.', capNum: null, hopper: false, hopperName: '' };
+        case 'coach': return { fare: 5.00, label: 'Express Coach', cap: '—', capNum: null, hopper: false, hopperName: '' };
+        default: return { fare: is2027OrLater ? 2.00 : 3.00, label: 'England Cap', cap: 'Tap & Cap', capNum: null, hopper: false, hopperName: '' };
       }
     }
 
-    function evaluateUkFareAndHopper(legs, transferInfo, now = new Date()) {
-      const f1 = getSingleFareForScheme(legs[0].fareScheme, now);
+    function evaluateUkFareAndHopper(legs, transfersList, now = new Date()) {
+      const xfers = Array.isArray(transfersList) ? transfersList : (transfersList ? [transfersList] : []);
+      const f0 = getSingleFareForScheme(legs[0].fareScheme, now);
+
       if (legs.length === 1) {
-        legs[0].fareText = `£${f1.fare.toFixed(2)}`;
+        legs[0].fareText = `£${f0.fare.toFixed(2)}`;
         return {
-          farePaid: f1.fare,
-          fareOrig: f1.fare,
+          farePaid: f0.fare,
+          fareOrig: f0.fare,
           hopperStatus: 'direct',
-          hopperScheme: f1.label,
+          hopperScheme: f0.label,
           hopperSave: '',
           hopElapsedMins: 0,
-          dailyCap: f1.cap
+          dailyCap: f0.cap,
+          tapBreakdown: [{
+            legNum: legs[0].number,
+            minMark: 0,
+            time: legs[0].depTime,
+            amount: `£${f0.fare.toFixed(2)}`,
+            free: false,
+            noteType: f0.hopper ? 'first_hopper' : 'standard',
+            schemeLabel: f0.label,
+            elapsed: 0
+          }]
         };
       }
 
-      const f2 = getSingleFareForScheme(legs[1].fareScheme, now);
-      const fareOrig = f1.fare + f2.fare;
-      const hopElapsedMins = Math.max(1, legs[0].rideMins + (transferInfo ? (transferInfo.walkMins + transferInfo.waitMins) : 0));
+      let farePaid = 0;
+      let fareOrig = 0;
+      let hopperSaved = 0;
+      let freeCount = 0;
+      let hasWarn = false;
+      let hasExpired = false;
+      let cumTapMin = 0;
+      const hopperStartByScheme = {};
+      const paidByScheme = {};
+      const tapBreakdown = [];
+      const seenSchemes = new Set();
+      let primaryHopperName = '';
+      const capsSeen = [];
 
-      if (f1.hopper && legs[0].fareScheme === legs[1].fareScheme) {
-        if (hopElapsedMins <= 60) {
-          legs[0].fareText = `£${f1.fare.toFixed(2)}`;
-          legs[1].fareText = '£0.00 (Hopper)';
-          return {
-            farePaid: f1.fare,
-            fareOrig,
-            hopperStatus: hopElapsedMins > 50 ? 'warn' : 'free',
-            hopperScheme: f1.hopperName,
-            hopperSave: `£${f2.fare.toFixed(2)}`,
-            hopElapsedMins,
-            dailyCap: f1.cap
-          };
+      for (let i = 0; i < legs.length; i++) {
+        const lg = legs[i];
+        if (i > 0) {
+          const xf = xfers[i - 1];
+          cumTapMin += Math.max(1, legs[i - 1].rideMins) + (xf ? (xf.walkMins + xf.waitMins) : 0);
         }
-        legs[0].fareText = `£${f1.fare.toFixed(2)}`;
-        legs[1].fareText = `£${f2.fare.toFixed(2)}`;
-        return {
-          farePaid: fareOrig,
-          fareOrig,
-          hopperStatus: 'expired',
-          hopperScheme: f1.hopperName,
-          hopperSave: '',
-          hopElapsedMins,
-          dailyCap: f1.cap
-        };
+
+        const fi = getSingleFareForScheme(lg.fareScheme, now);
+        seenSchemes.add(lg.fareScheme);
+        fareOrig += fi.fare;
+        if (fi.hopper && !primaryHopperName) primaryHopperName = fi.hopperName;
+        if (fi.cap && !capsSeen.includes(fi.cap)) capsSeen.push(fi.cap);
+
+        const prevStart = hopperStartByScheme[lg.fareScheme];
+        if (fi.hopper && prevStart !== undefined) {
+          const elapsed = cumTapMin - prevStart;
+          if (elapsed <= 60) {
+            lg.fareText = '£0.00 (Hopper)';
+            freeCount += 1;
+            hopperSaved += fi.fare;
+            if (elapsed > 50) hasWarn = true;
+            tapBreakdown.push({
+              legNum: lg.number,
+              minMark: cumTapMin,
+              time: lg.depTime,
+              amount: '£0.00',
+              free: true,
+              noteType: elapsed > 50 ? 'warn_hopper' : 'free_hopper',
+              schemeLabel: fi.hopperName,
+              elapsed
+            });
+            continue;
+          } else {
+            hasExpired = true;
+          }
+        }
+
+        // Charge fare subject to same-card daily cap
+        const prevPaid = paidByScheme[lg.fareScheme] || 0;
+        let charge = fi.fare;
+        let capHit = false;
+        if (fi.capNum !== null && prevPaid + charge > fi.capNum) {
+          charge = Math.max(0, Number((fi.capNum - prevPaid).toFixed(2)));
+          capHit = true;
+        }
+        paidByScheme[lg.fareScheme] = Number((prevPaid + charge).toFixed(2));
+        farePaid = Number((farePaid + charge).toFixed(2));
+        if (fi.hopper) {
+          hopperStartByScheme[lg.fareScheme] = cumTapMin;
+        }
+
+        if (charge === 0 && capHit) {
+          lg.fareText = '£0.00 (Cap)';
+          hopperSaved += fi.fare;
+          freeCount += 1;
+        } else {
+          lg.fareText = `£${charge.toFixed(2)}`;
+        }
+
+        let noteType = 'standard';
+        if (charge === 0 && capHit) noteType = 'daily_cap';
+        else if (fi.hopper && prevStart !== undefined) noteType = 'new_hopper';
+        else if (fi.hopper) noteType = 'first_hopper';
+
+        tapBreakdown.push({
+          legNum: lg.number,
+          minMark: cumTapMin,
+          time: lg.depTime,
+          amount: `£${charge.toFixed(2)}`,
+          free: charge === 0,
+          noteType,
+          schemeLabel: fi.label,
+          elapsed: cumTapMin
+        });
       }
 
-      legs[0].fareText = `£${f1.fare.toFixed(2)}`;
-      legs[1].fareText = `£${f2.fare.toFixed(2)}`;
+      const firstHopMins = tapBreakdown[1] ? tapBreakdown[1].minMark : 0;
+      let hopperStatus = 'none';
+      if (freeCount > 0) {
+        hopperStatus = hasWarn ? 'warn' : 'free';
+      } else if (hasExpired && seenSchemes.size === 1) {
+        hopperStatus = 'expired';
+      }
+
       return {
-        farePaid: fareOrig,
-        fareOrig,
-        hopperStatus: 'none',
-        hopperScheme: `${f1.label} → ${f2.label}`,
-        hopperSave: '',
-        hopElapsedMins,
-        dailyCap: `${f1.cap} / ${f2.cap}`
+        farePaid,
+        fareOrig: Number(fareOrig.toFixed(2)),
+        hopperStatus,
+        hopperScheme: primaryHopperName || Array.from(seenSchemes).map(s => getSingleFareForScheme(s, now).label).join(' → '),
+        hopperSave: hopperSaved > 0 ? `£${hopperSaved.toFixed(2)}` : '',
+        hopElapsedMins: firstHopMins,
+        dailyCap: capsSeen.join(' / ') || '—',
+        tapBreakdown
       };
     }
 
@@ -6285,20 +6627,25 @@
       };
 
       let origStops = findNearbyStopDist(orig, 0.55);
-      if (origStops.size < 3) origStops = findNearbyStopDist(orig, 0.90);
+      if (origStops.size < 3) origStops = findNearbyStopDist(orig, 0.95);
+      if (origStops.size === 0) origStops = findNearbyStopDist(orig, 1.35);
+
       let destStops = findNearbyStopDist(dest, 0.55);
-      if (destStops.size < 3) destStops = findNearbyStopDist(dest, 0.90);
+      if (destStops.size < 3) destStops = findNearbyStopDist(dest, 0.95);
+      if (destStops.size === 0) destStops = findNearbyStopDist(dest, 1.35);
 
       if (origStops.size === 0 || destStops.size === 0) return [];
 
       const WALK_M_PER_MIN = 75;
       const walkMins = (km) => Math.max(1, Math.round((km * 1000) / WALK_M_PER_MIN));
       const estWait = (hw) => Math.max(2, Math.min(18, Math.round((hw || 15) / 2)));
+      const hubBonus = (name) => (/interchange|bus station|piccadilly|shudehill|victoria|airport|station/i.test(name || '') ? -3 : 0);
 
       const origRouteHits = [];
       const destRouteHits = [];
       const directOptions = [];
 
+      // 1. Collect origin/destination route hits & compute 0-transfer (direct) options
       for (const r of pool) {
         let bestBoard = null;
         let bestAlight = null;
@@ -6314,8 +6661,8 @@
           }
         }
 
-        if (bestBoard) origRouteHits.push({ route: r, board: bestBoard });
-        if (bestAlight) destRouteHits.push({ route: r, alight: bestAlight });
+        if (bestBoard) origRouteHits.push({ route: r, board: bestBoard, prio: walkMins(bestBoard.distKm) + estWait(r.headway) });
+        if (bestAlight) destRouteHits.push({ route: r, alight: bestAlight, prio: walkMins(bestAlight.distKm) + estWait(r.headway) });
 
         if (bestBoard && bestAlight && bestBoard.idx < bestAlight.idx) {
           const w1 = walkMins(bestBoard.distKm);
@@ -6335,7 +6682,7 @@
             rideMins: ride1, waitMins: wait1, isLive: false,
             depMins: w1 + wait1, depTime: formatClockTime(depDate), vehicleRef: ''
           };
-          const fareInfo = evaluateUkFareAndHopper([leg], null, now);
+          const fareInfo = evaluateUkFareAndHopper([leg], [], now);
           directOptions.push({
             id: `dir_${r.rKey}`,
             transfers: 0,
@@ -6345,21 +6692,32 @@
             walkStart: { distM: Math.max(30, Math.round(bestBoard.distKm * 1000)), mins: w1 },
             walkEnd: { distM: Math.max(30, Math.round(bestAlight.distKm * 1000)), mins: w2 },
             transfer: null,
+            transfersInfo: [],
             legs: [leg],
             ...fareInfo
           });
         }
       }
 
+      origRouteHits.sort((a, b) => a.prio - b.prio);
+      destRouteHits.sort((a, b) => a.prio - b.prio);
+      const topOrigHits = origRouteHits.slice(0, 60);
+      const topDestHits = destRouteHits.slice(0, 60);
+
+      // 2. Build spatial grid of downstream stops from Origin routes (for 1-transfer & 2-transfer)
       const CELL_LAT = 0.0025;
       const CELL_LNG = 0.0040;
       const downstreamCells = new Map();
 
-      for (const hit of origRouteHits.slice(0, 60)) {
+      for (const hit of topOrigHits) {
         const r1 = hit.route;
         const bIdx = hit.board.idx;
+        const w1 = walkMins(hit.board.distKm);
+        const wait1 = estWait(r1.headway);
         for (let i = bIdx + 1; i < r1.stops.length; i++) {
           const st = r1.stops[i];
+          const rawR1 = (st.offsetMins || 0) - (hit.board.stop.offsetMins || 0);
+          const ride1 = rawR1 > 0 ? rawR1 : Math.max(2, (i - bIdx) * 2);
           const cx = Math.floor(st.lat / CELL_LAT);
           const cy = Math.floor(st.lng / CELL_LNG);
           const ck = `${cx}_${cy}`;
@@ -6368,12 +6726,13 @@
             arr = [];
             downstreamCells.set(ck, arr);
           }
-          arr.push({ hit, stopIdx: i, stop: st });
+          arr.push({ hit, stopIdx: i, stop: st, ride1, cost1: w1 + wait1 + ride1 });
         }
       }
 
+      // 3. Compute 1-transfer options (R1 -> R2)
       const bestTransferByPair = new Map();
-      for (const dHit of destRouteHits.slice(0, 60)) {
+      for (const dHit of topDestHits) {
         const r2 = dHit.route;
         const aIdx2 = dHit.alight.idx;
         for (let j = 0; j < aIdx2; j++) {
@@ -6390,22 +6749,19 @@
                 if (r1.routeId === r2.routeId || r1.number.toUpperCase() === r2.number.toUpperCase()) continue;
 
                 const xferKm = cand.stop.id === st2.id ? 0 : haversineKm(cand.stop.lat, cand.stop.lng, st2.lat, st2.lng);
-                if (xferKm > 0.25) continue;
+                if (xferKm > 0.28) continue;
 
                 const w1 = walkMins(cand.hit.board.distKm);
                 const w2 = walkMins(dHit.alight.distKm);
                 const xWalkMins = xferKm < 0.02 ? 1 : walkMins(xferKm);
                 const wait1 = estWait(r1.headway);
                 const wait2 = estWait(r2.headway);
-
-                const rawR1 = (cand.stop.offsetMins || 0) - (cand.hit.board.stop.offsetMins || 0);
-                const ride1 = rawR1 > 0 ? rawR1 : Math.max(2, (cand.stopIdx - cand.hit.board.idx) * 2);
+                const ride1 = cand.ride1;
                 const rawR2 = (dHit.alight.stop.offsetMins || 0) - (st2.offsetMins || 0);
                 const ride2 = rawR2 > 0 ? rawR2 : Math.max(2, (aIdx2 - j) * 2);
 
-                const isHub = /interchange|bus station/i.test(cand.stop.name) ? -2 : 0;
                 const totalMins = w1 + wait1 + ride1 + xWalkMins + wait2 + ride2 + w2;
-                const score = totalMins + (xferKm * 10) + isHub;
+                const score = totalMins + (xferKm * 10) + hubBonus(cand.stop.name);
 
                 const pairKey = `${r1.routeId}__${r2.routeId}`;
                 const prev = bestTransferByPair.get(pairKey);
@@ -6437,7 +6793,7 @@
                     waitMins: wait2,
                     nextDepTime: leg2.depTime
                   };
-                  const fareInfo = evaluateUkFareAndHopper([leg1, leg2], transferInfo, now);
+                  const fareInfo = evaluateUkFareAndHopper([leg1, leg2], [transferInfo], now);
                   bestTransferByPair.set(pairKey, {
                     score,
                     option: {
@@ -6449,6 +6805,7 @@
                       walkStart: { distM: Math.max(30, Math.round(cand.hit.board.distKm * 1000)), mins: w1 },
                       walkEnd: { distM: Math.max(30, Math.round(dHit.alight.distKm * 1000)), mins: w2 },
                       transfer: transferInfo,
+                      transfersInfo: [transferInfo],
                       legs: [leg1, leg2],
                       ...fareInfo
                     }
@@ -6460,12 +6817,210 @@
         }
       }
 
-      const xferOptions = Array.from(bestTransferByPair.values())
+      const xfer1Options = Array.from(bestTransferByPair.values())
         .sort((a, b) => a.score - b.score)
-        .slice(0, 14)
+        .slice(0, 12)
         .map(x => x.option);
 
-      const combined = [...directOptions, ...xferOptions];
+      // 4. Compute 2-transfer (3-leg: R1 -> R2 -> R3) options when direct routes don't exist or < 6 1-transfer options
+      // Uses compressed spatial cells so scanning all middle routes runs in ~10-25ms in the browser!
+      let xfer2Options = [];
+      if (directOptions.length === 0 && xfer1Options.length < 6) {
+        const compressCellMap = (rawMap, costField) => {
+          const out = new Map();
+          for (const [ck, arr] of rawMap.entries()) {
+            const byRoute = new Map();
+            for (const item of arr) {
+              const rId = item.hit.route.routeId;
+              const prev = byRoute.get(rId);
+              if (!prev || item[costField] < prev[costField]) byRoute.set(rId, item);
+            }
+            const trimmed = Array.from(byRoute.values())
+              .sort((a, b) => a[costField] - b[costField])
+              .slice(0, 8);
+            out.set(ck, trimmed);
+          }
+          return out;
+        };
+
+        const fastDownCells = compressCellMap(downstreamCells, 'cost1');
+
+        const rawUpDestCells = new Map();
+        for (const dHit of topDestHits.slice(0, 45)) {
+          const r3 = dHit.route;
+          const aIdx3 = dHit.alight.idx;
+          const wEnd = walkMins(dHit.alight.distKm);
+          const wait3 = estWait(r3.headway);
+          for (let j = 0; j < aIdx3; j++) {
+            const st3 = r3.stops[j];
+            const rawR3 = (dHit.alight.stop.offsetMins || 0) - (st3.offsetMins || 0);
+            const ride3 = rawR3 > 0 ? rawR3 : Math.max(2, (aIdx3 - j) * 2);
+            const cx = Math.floor(st3.lat / CELL_LAT);
+            const cy = Math.floor(st3.lng / CELL_LNG);
+            const ck = `${cx}_${cy}`;
+            let arr = rawUpDestCells.get(ck);
+            if (!arr) {
+              arr = [];
+              rawUpDestCells.set(ck, arr);
+            }
+            arr.push({ hit: dHit, stopIdx: j, stop: st3, ride3, cost3: wait3 + ride3 + wEnd });
+          }
+        }
+        const fastUpCells = compressCellMap(rawUpDestCells, 'cost3');
+
+        const origRouteIds = new Set(topOrigHits.map(h => h.route.routeId));
+        const destRouteIds = new Set(topDestHits.map(h => h.route.routeId));
+        const best2XferByTriple = new Map();
+
+        for (const rMid of pool) {
+          if (origRouteIds.has(rMid.routeId) || destRouteIds.has(rMid.routeId)) continue;
+          const mStops = rMid.stops;
+          if (mStops.length < 2) continue;
+
+          // Pass 1: find best boarding stop on rMid from any R1 in fastDownCells
+          let bestEntry = null;
+          for (let m = 0; m < mStops.length - 1; m++) {
+            const stM = mStops[m];
+            const cx = Math.floor(stM.lat / CELL_LAT);
+            const cy = Math.floor(stM.lng / CELL_LNG);
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dy = -1; dy <= 1; dy++) {
+                const bucket = fastDownCells.get(`${cx + dx}_${cy + dy}`);
+                if (!bucket) continue;
+                for (const cand of bucket) {
+                  if (cand.hit.route.number.toUpperCase() === rMid.number.toUpperCase()) continue;
+                  const xKm = cand.stop.id === stM.id ? 0 : haversineKm(cand.stop.lat, cand.stop.lng, stM.lat, stM.lng);
+                  if (xKm > 0.28) continue;
+                  const xWalk = xKm < 0.02 ? 1 : walkMins(xKm);
+                  const entryScore = cand.cost1 + xWalk + hubBonus(cand.stop.name) - (m * 0.05);
+                  if (!bestEntry || entryScore < bestEntry.score) {
+                    bestEntry = { score: entryScore, cand, midIdx: m, midStop: stM, xferKm: xKm, xWalk };
+                  }
+                }
+              }
+            }
+          }
+          if (!bestEntry) continue;
+
+          // Pass 2: find best alighting stop on rMid (after bestEntry.midIdx) connecting to any R3 in fastUpCells
+          const r1Num = bestEntry.cand.hit.route.number.toUpperCase();
+          const midNum = rMid.number.toUpperCase();
+          let bestExit = null;
+          for (let m = bestEntry.midIdx + 1; m < mStops.length; m++) {
+            const stM = mStops[m];
+            const rawRMid = (stM.offsetMins || 0) - (bestEntry.midStop.offsetMins || 0);
+            const rideMid = rawRMid > 0 ? rawRMid : Math.max(2, (m - bestEntry.midIdx) * 2);
+            const cx = Math.floor(stM.lat / CELL_LAT);
+            const cy = Math.floor(stM.lng / CELL_LNG);
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dy = -1; dy <= 1; dy++) {
+                const bucket = fastUpCells.get(`${cx + dx}_${cy + dy}`);
+                if (!bucket) continue;
+                for (const cand3 of bucket) {
+                  const r3Num = cand3.hit.route.number.toUpperCase();
+                  if (r3Num === midNum || r3Num === r1Num) continue;
+                  const xKm = stM.id === cand3.stop.id ? 0 : haversineKm(stM.lat, stM.lng, cand3.stop.lat, cand3.stop.lng);
+                  if (xKm > 0.28) continue;
+                  const xWalk = xKm < 0.02 ? 1 : walkMins(xKm);
+                  const exitScore = rideMid + xWalk + cand3.cost3 + hubBonus(stM.name);
+                  if (!bestExit || exitScore < bestExit.score) {
+                    bestExit = { score: exitScore, cand3, midIdx: m, midStop: stM, rideMid, xferKm: xKm, xWalk };
+                  }
+                }
+              }
+            }
+          }
+          if (!bestExit) continue;
+
+          const r1 = bestEntry.cand.hit.route;
+          const r3 = bestExit.cand3.hit.route;
+          const w1 = walkMins(bestEntry.cand.hit.board.distKm);
+          const wEnd = walkMins(bestExit.cand3.hit.alight.distKm);
+          const wait1 = estWait(r1.headway);
+          const wait2 = estWait(rMid.headway);
+          const wait3 = estWait(r3.headway);
+          const ride1 = bestEntry.cand.ride1;
+          const ride2 = bestExit.rideMid;
+          const ride3 = bestExit.cand3.ride3;
+
+          const tDep1 = w1 + wait1;
+          const tDep2 = tDep1 + ride1 + bestEntry.xWalk + wait2;
+          const tDep3 = tDep2 + ride2 + bestExit.xWalk + wait3;
+          const totalMins = tDep3 + ride3 + wEnd;
+          if (totalMins > 240) continue;
+
+          const tripleKey = `${r1.number.toUpperCase()}__${midNum}__${r3.number.toUpperCase()}`;
+          const prev = best2XferByTriple.get(tripleKey);
+          const score = totalMins + (bestEntry.xferKm + bestExit.xferKm) * 8;
+          if (!prev || score < prev.score) {
+            const leg1 = {
+              routeId: r1.routeId, dirIdx: r1.dirIdx, number: r1.number, headsign: r1.headsign,
+              operator: r1.operator, bg: r1.bg, fg: r1.fg, fareScheme: r1.fareScheme,
+              boardStop: bestEntry.cand.hit.board.stop, alightStop: bestEntry.cand.stop,
+              stopsSlice: r1.stops.slice(bestEntry.cand.hit.board.idx, bestEntry.cand.stopIdx + 1),
+              rideMins: ride1, waitMins: wait1, isLive: false,
+              depMins: tDep1, depTime: formatClockTime(new Date(now.getTime() + tDep1 * 60000)), vehicleRef: ''
+            };
+            const leg2 = {
+              routeId: rMid.routeId, dirIdx: rMid.dirIdx, number: rMid.number, headsign: rMid.headsign,
+              operator: rMid.operator, bg: rMid.bg, fg: rMid.fg, fareScheme: rMid.fareScheme,
+              boardStop: bestEntry.midStop, alightStop: bestExit.midStop,
+              stopsSlice: mStops.slice(bestEntry.midIdx, bestExit.midIdx + 1),
+              rideMins: ride2, waitMins: wait2, isLive: false,
+              depMins: tDep2, depTime: formatClockTime(new Date(now.getTime() + tDep2 * 60000)), vehicleRef: ''
+            };
+            const leg3 = {
+              routeId: r3.routeId, dirIdx: r3.dirIdx, number: r3.number, headsign: r3.headsign,
+              operator: r3.operator, bg: r3.bg, fg: r3.fg, fareScheme: r3.fareScheme,
+              boardStop: bestExit.cand3.stop, alightStop: bestExit.cand3.hit.alight.stop,
+              stopsSlice: r3.stops.slice(bestExit.cand3.stopIdx, bestExit.cand3.hit.alight.idx + 1),
+              rideMins: ride3, waitMins: wait3, isLive: false,
+              depMins: tDep3, depTime: formatClockTime(new Date(now.getTime() + tDep3 * 60000)), vehicleRef: ''
+            };
+
+            const xfer1 = {
+              hub: bestEntry.cand.stop.name,
+              walkM: Math.round(bestEntry.xferKm * 1000),
+              walkMins: bestEntry.xWalk,
+              waitMins: wait2,
+              nextDepTime: leg2.depTime
+            };
+            const xfer2 = {
+              hub: bestExit.midStop.name,
+              walkM: Math.round(bestExit.xferKm * 1000),
+              walkMins: bestExit.xWalk,
+              waitMins: wait3,
+              nextDepTime: leg3.depTime
+            };
+            const transfersInfo = [xfer1, xfer2];
+            const fareInfo = evaluateUkFareAndHopper([leg1, leg2, leg3], transfersInfo, now);
+
+            best2XferByTriple.set(tripleKey, {
+              score,
+              option: {
+                id: `xfr2_${r1.rKey}_${rMid.rKey}_${r3.rKey}`,
+                transfers: 2,
+                totalMins,
+                arriveTime: formatClockTime(new Date(now.getTime() + totalMins * 60000)),
+                totalWalkMins: w1 + bestEntry.xWalk + bestExit.xWalk + wEnd,
+                walkStart: { distM: Math.max(30, Math.round(bestEntry.cand.hit.board.distKm * 1000)), mins: w1 },
+                walkEnd: { distM: Math.max(30, Math.round(bestExit.cand3.hit.alight.distKm * 1000)), mins: wEnd },
+                transfer: { ...xfer1, hub: `${xfer1.hub} → ${xfer2.hub}` },
+                transfersInfo,
+                legs: [leg1, leg2, leg3],
+                ...fareInfo
+              }
+            });
+          }
+        }
+
+        xfer2Options = Array.from(best2XferByTriple.values())
+          .sort((a, b) => a.score - b.score)
+          .slice(0, 10)
+          .map(x => x.option);
+      }
+
+      const combined = [...directOptions, ...xfer1Options, ...xfer2Options];
       const seenSig = new Set();
       const deduped = [];
       for (const opt of combined) {
@@ -6474,7 +7029,7 @@
         seenSig.add(sig);
         deduped.push(opt);
       }
-      return deduped.slice(0, 15);
+      return deduped.slice(0, 16);
     }
 
     async function enrichTopP2pWithTimetables(options) {
@@ -6500,17 +7055,26 @@
             leg1.vehicleRef = reachable.vehicleRef || '';
             const extraWait = Math.max(0, reachable.mins - opt.walkStart.mins);
             leg1.waitMins = extraWait;
-            if (opt.legs[1] && opt.transfer) {
-              const leg2DepMins = reachable.mins + leg1.rideMins + opt.transfer.walkMins + opt.transfer.waitMins;
-              const leg2DepStr = formatClockTime(new Date(now.getTime() + leg2DepMins * 60000));
-              opt.legs[1].depMins = leg2DepMins;
-              opt.legs[1].depTime = leg2DepStr;
-              opt.transfer.nextDepTime = leg2DepStr;
+
+            let curMins = reachable.mins + leg1.rideMins;
+            if (opt.tapBreakdown && opt.tapBreakdown[0]) {
+              opt.tapBreakdown[0].time = leg1.depTime;
             }
-            const leg2Part = opt.legs[1]
-              ? (opt.transfer.walkMins + opt.transfer.waitMins + opt.legs[1].rideMins)
-              : 0;
-            opt.totalMins = opt.walkStart.mins + extraWait + leg1.rideMins + leg2Part + opt.walkEnd.mins;
+            const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
+            for (let i = 1; i < opt.legs.length; i++) {
+              const xf = xfers[i - 1];
+              const nextLeg = opt.legs[i];
+              curMins += (xf ? (xf.walkMins + xf.waitMins) : 0);
+              const nextDepStr = formatClockTime(new Date(now.getTime() + curMins * 60000));
+              nextLeg.depMins = curMins;
+              nextLeg.depTime = nextDepStr;
+              if (xf) xf.nextDepTime = nextDepStr;
+              if (opt.tapBreakdown && opt.tapBreakdown[i]) {
+                opt.tapBreakdown[i].time = nextDepStr;
+              }
+              curMins += nextLeg.rideMins;
+            }
+            opt.totalMins = curMins + opt.walkEnd.mins;
             opt.arriveTime = formatClockTime(new Date(now.getTime() + opt.totalMins * 60000));
             updated = true;
           }
@@ -6553,15 +7117,8 @@
       }
     }
 
-    function applyP2pDemoShortcut(demoId) {
-      const item = P2P_DEMO_SHORTCUTS.find(d => d.id === demoId);
-      if (!item) return;
-      state.p2p.origin = { ...item.origin };
-      state.p2p.dest = { ...item.dest };
-      runP2pSearch();
-    }
-
     function swapP2pOriginDest() {
+      state.p2p.activeInputField = null;
       const tmp = state.p2p.origin;
       state.p2p.origin = state.p2p.dest;
       state.p2p.dest = tmp;
@@ -6583,8 +7140,10 @@
       let list = (state.p2p.options || []).slice();
       if (mode === 'direct') {
         list = list.filter(o => o.transfers === 0);
+      } else if (mode === 'fewest') {
+        list.sort((a, b) => (a.transfers - b.transfers) || (a.totalMins - b.totalMins));
       } else if (mode === 'fastest') {
-        list.sort((a, b) => (a.totalMins + a.transfers * 4) - (b.totalMins + b.transfers * 4));
+        list.sort((a, b) => (a.totalMins + a.transfers * 3) - (b.totalMins + b.transfers * 3));
       } else if (mode === 'cheapest') {
         list.sort((a, b) => (a.farePaid - b.farePaid) || (a.totalMins - b.totalMins));
       } else if (mode === 'walk') {
@@ -6596,6 +7155,7 @@
     function openP2pOptionDetail(optionId) {
       const opt = state.p2p.options.find(o => o.id === optionId);
       if (!opt) return;
+      state.p2p.activeInputField = null;
       state.p2p.activeOptionId = optionId;
       state.p2p.expandedLegs = {};
       updateChromeUI();
@@ -6625,51 +7185,64 @@
       const allPts = [];
       const orig = state.p2p.origin;
       const dest = state.p2p.dest;
-      const leg1 = opt.legs[0];
-      const leg2 = opt.legs[1] || null;
+      const legs = opt.legs || [];
+      const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
+      const firstLeg = legs[0];
+      const lastLeg = legs[legs.length - 1];
 
-      if (orig && leg1 && leg1.boardStop) {
-        const w1Pts = [[orig.lat, orig.lng], [leg1.boardStop.lat, leg1.boardStop.lng]];
+      if (orig && firstLeg && firstLeg.boardStop) {
+        const w1Pts = [[orig.lat, orig.lng], [firstLeg.boardStop.lat, firstLeg.boardStop.lng]];
         L.polyline(w1Pts, { color: '#64748b', weight: 3.5, dashArray: '6, 8', opacity: 0.9 }).addTo(routeLayerGroup);
         allPts.push(...w1Pts);
       }
 
-      if (leg1 && leg1.stopsSlice && leg1.stopsSlice.length >= 2) {
-        const c1 = leg1.stopsSlice.map(s => [s.lat, s.lng]);
-        const col1 = (leg1.bg === '#FFCC00') ? '#EAB308' : (leg1.bg || '#4F46E5');
-        L.polyline(c1, { color: '#ffffff', weight: 8, opacity: 0.8 }).addTo(routeLayerGroup);
-        L.polyline(c1, { color: col1, weight: 5, opacity: 0.98 }).addTo(routeLayerGroup);
-        allPts.push(...c1);
-      }
+      // Draw up to 3 distinct bus legs + transfer dashed links & markers
+      const fallbackLegPalette = ['#EAB308', '#6366F1', '#10B981'];
+      const usedStrokeColors = new Set();
 
-      if (leg2 && leg2.stopsSlice && leg2.stopsSlice.length >= 2) {
-        const xferPts = [[leg1.alightStop.lat, leg1.alightStop.lng], [leg2.boardStop.lat, leg2.boardStop.lng]];
-        L.polyline(xferPts, { color: '#64748b', weight: 3.5, dashArray: '5, 6', opacity: 0.9 }).addTo(routeLayerGroup);
+      legs.forEach((lg, idx) => {
+        if (lg && lg.stopsSlice && lg.stopsSlice.length >= 2) {
+          const coords = lg.stopsSlice.map(s => [s.lat, s.lng]);
+          let col = (lg.bg === '#FFCC00') ? '#EAB308' : (lg.bg || fallbackLegPalette[idx] || '#4F46E5');
+          if (usedStrokeColors.has(col)) {
+            col = fallbackLegPalette[idx] || '#0284C7';
+          }
+          usedStrokeColors.add(col);
+          L.polyline(coords, { color: '#ffffff', weight: 8, opacity: 0.8 }).addTo(routeLayerGroup);
+          L.polyline(coords, { color: col, weight: 5, opacity: 0.98 }).addTo(routeLayerGroup);
+          allPts.push(...coords);
+        }
 
-        const c2 = leg2.stopsSlice.map(s => [s.lat, s.lng]);
-        const col2 = (leg2.bg === '#FFCC00' && leg1.bg === '#FFCC00')
-          ? '#6366F1'
-          : ((leg2.bg === '#FFCC00') ? '#EAB308' : (leg2.bg || '#0284C7'));
-        L.polyline(c2, { color: '#ffffff', weight: 8, opacity: 0.8 }).addTo(routeLayerGroup);
-        L.polyline(c2, { color: col2, weight: 5, opacity: 0.98 }).addTo(routeLayerGroup);
-        allPts.push(...c2);
+        if (idx < legs.length - 1) {
+          const nextLg = legs[idx + 1];
+          const xf = xfers[idx];
+          if (lg && lg.alightStop && nextLg && nextLg.boardStop) {
+            const xferPts = [[lg.alightStop.lat, lg.alightStop.lng], [nextLg.boardStop.lat, nextLg.boardStop.lng]];
+            L.polyline(xferPts, { color: '#64748b', weight: 3.5, dashArray: '5, 6', opacity: 0.9 }).addTo(routeLayerGroup);
 
-        const xferChar = state.prefs.lang === 'zh-HK' ? '轉' : 'T';
-        const xferIcon = L.divIcon({
-          html: `<div class="relative flex items-center justify-center w-6 h-6">
-                   <span class="stop-pin-pulse absolute inset-0 rounded-full bg-indigo-500"></span>
-                   <span class="relative w-6 h-6 rounded-full bg-indigo-600 border-2 border-white text-white text-[10px] font-extrabold flex items-center justify-center shadow-md">${xferChar}</span>
-                 </div>`,
-          className: '',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        });
-        L.marker([leg1.alightStop.lat, leg1.alightStop.lng], { icon: xferIcon, zIndexOffset: 460 })
-          .addTo(routeLayerGroup)
-          .bindTooltip(`${t('p2p_xfer_at_title').replace('{hub}', opt.transfer.hub)}`, { direction: 'top', offset: [0, -10], className: 'glass-tooltip' });
-      }
+            const xferLbl = legs.length > 2
+              ? (state.prefs.lang === 'zh-HK' ? `轉${idx + 1}` : `T${idx + 1}`)
+              : (state.prefs.lang === 'zh-HK' ? '轉' : 'T');
+            const xferIcon = L.divIcon({
+              html: `<div class="relative flex items-center justify-center w-6 h-6">
+                       <span class="stop-pin-pulse absolute inset-0 rounded-full bg-indigo-500"></span>
+                       <span class="relative w-6 h-6 rounded-full bg-indigo-600 border-2 border-white text-white text-[9px] font-extrabold flex items-center justify-center shadow-md">${xferLbl}</span>
+                     </div>`,
+              className: '',
+              iconSize: [24, 24],
+              iconAnchor: [12, 12]
+            });
+            const hubTitle = xf ? xf.hub : lg.alightStop.name;
+            const tipTxt = legs.length > 2
+              ? t('p2p_xfer_step_title').replace('{idx}', idx + 1).replace('{hub}', hubTitle)
+              : t('p2p_xfer_at_title').replace('{hub}', hubTitle);
+            L.marker([lg.alightStop.lat, lg.alightStop.lng], { icon: xferIcon, zIndexOffset: 460 })
+              .addTo(routeLayerGroup)
+              .bindTooltip(tipTxt, { direction: 'top', offset: [0, -10], className: 'glass-tooltip' });
+          }
+        }
+      });
 
-      const lastLeg = leg2 || leg1;
       if (dest && lastLeg && lastLeg.alightStop) {
         const w2Pts = [[lastLeg.alightStop.lat, lastLeg.alightStop.lng], [dest.lat, dest.lng]];
         L.polyline(w2Pts, { color: '#64748b', weight: 3.5, dashArray: '6, 8', opacity: 0.9 }).addTo(routeLayerGroup);
@@ -6709,254 +7282,24 @@
 
       const pill = document.getElementById('map-status-pill');
       if (pill) {
-        pill.textContent = leg2
-          ? t('p2p_map_xfer_pill').replace('{n1}', leg1.number).replace('{n2}', leg2.number).replace('{hub}', opt.transfer.hub)
-          : t('p2p_map_direct_pill').replace('{num}', leg1.number).replace('{w}', opt.totalWalkMins).replace('{r}', leg1.rideMins);
+        if (legs.length <= 1) {
+          pill.textContent = t('p2p_map_direct_pill')
+            .replace('{num}', firstLeg.number)
+            .replace('{w}', opt.totalWalkMins)
+            .replace('{r}', firstLeg.rideMins);
+        } else if (legs.length === 2) {
+          pill.textContent = t('p2p_map_xfer_pill')
+            .replace('{n1}', legs[0].number)
+            .replace('{n2}', legs[1].number)
+            .replace('{hub}', (xfers[0] && xfers[0].hub) || legs[0].alightStop.name);
+        } else {
+          pill.textContent = t('p2p_map_multi_pill')
+            .replace('{n}', legs.length - 1)
+            .replace('{chain}', legs.map(l => l.number).join(' → '))
+            .replace('{hubs}', xfers.map(x => x.hub).join(' → '));
+        }
         pill.classList.remove('hidden');
       }
-    }
-
-    /**
-     * UK Free Keyless Geocoder Modal (postcodes.io + Photon OSM)
-     */
-    let p2pGeoTimer = null;
-    function openP2pPicker(target) {
-      state.p2p.pickerTarget = target;
-      state.p2p.pickerQuery = '';
-      state.p2p.pickerResults = [];
-      state.p2p.pickerLoading = false;
-      const modal = document.getElementById('p2p-picker-modal');
-      if (modal) modal.classList.remove('hidden');
-      renderP2pPickerModal();
-      setTimeout(() => {
-        const inp = document.getElementById('p2p-picker-input');
-        if (inp) inp.focus();
-      }, 60);
-    }
-
-    function closeP2pPicker() {
-      const modal = document.getElementById('p2p-picker-modal');
-      if (modal) modal.classList.add('hidden');
-    }
-
-    function onP2pPickerInput(val) {
-      state.p2p.pickerQuery = val;
-      clearTimeout(p2pGeoTimer);
-      const q = String(val || '').trim();
-      if (q.length < 2) {
-        state.p2p.pickerResults = [];
-        state.p2p.pickerLoading = false;
-        renderP2pPickerResultsOnly();
-        return;
-      }
-      state.p2p.pickerLoading = true;
-      renderP2pPickerResultsOnly();
-      p2pGeoTimer = setTimeout(() => fetchUkGeocodeSuggestions(q), 320);
-    }
-
-    async function fetchUkGeocodeSuggestions(query) {
-      const results = [];
-      const seen = new Set();
-      const refPt = state.userLocation || BODS_CONFIG.defaultLocation;
-      const looksPostcode = /^[A-Z]{1,2}\d/i.test(query);
-
-      const tasks = [];
-      if (looksPostcode) {
-        tasks.push(
-          fetch(`https://api.postcodes.io/postcodes?q=${encodeURIComponent(query)}&limit=5`)
-            .then(r => (r.ok ? r.json() : null))
-            .then(data => {
-              for (const pc of (data && data.result) || []) {
-                if (typeof pc.latitude !== 'number' || typeof pc.longitude !== 'number') continue;
-                const key = `pc_${pc.postcode}`;
-                if (seen.has(key)) continue;
-                seen.add(key);
-                results.push({
-                  name: [pc.admin_ward, pc.admin_district].filter(Boolean).join(', ') || pc.postcode,
-                  postcode: pc.postcode,
-                  sub: pc.region || pc.country || 'UK Postcode',
-                  lat: pc.latitude,
-                  lng: pc.longitude
-                });
-              }
-            })
-            .catch(() => {})
-        );
-      }
-
-      tasks.push(
-        fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=${refPt.lat.toFixed(4)}&lon=${refPt.lng.toFixed(4)}&bbox=-8.6,49.8,1.8,60.9&limit=6`)
-          .then(r => (r.ok ? r.json() : null))
-          .then(data => {
-            for (const f of (data && data.features) || []) {
-              const p = f.properties || {};
-              const coords = f.geometry && f.geometry.coordinates;
-              if (!coords || coords.length < 2) continue;
-              const nm = p.name || p.street || p.city || '';
-              if (!nm) continue;
-              const sub = [p.street, p.district, p.city || p.county, p.postcode].filter(Boolean).join(', ');
-              const key = `ph_${nm}_${p.postcode || ''}`;
-              if (seen.has(key)) continue;
-              seen.add(key);
-              results.push({
-                name: nm,
-                postcode: p.postcode || '',
-                sub,
-                lat: coords[1],
-                lng: coords[0]
-              });
-            }
-          })
-          .catch(() => {})
-      );
-
-      await Promise.all(tasks);
-      if (state.p2p.pickerQuery.trim() !== query) return;
-      state.p2p.pickerResults = results.slice(0, 10);
-      state.p2p.pickerLoading = false;
-      renderP2pPickerResultsOnly();
-    }
-
-    function selectP2pPlace(placeObj) {
-      if (!placeObj) return;
-      if (state.p2p.pickerTarget === 'origin') {
-        state.p2p.origin = placeObj;
-      } else {
-        state.p2p.dest = placeObj;
-      }
-      closeP2pPicker();
-      if (state.p2p.origin && state.p2p.dest) {
-        runP2pSearch();
-      } else {
-        renderPanel({ preserveScroll: false });
-      }
-    }
-
-    function selectP2pResultIndex(idx) {
-      const item = state.p2p.pickerResults[idx];
-      if (item) selectP2pPlace({ name: item.name, postcode: item.postcode || '', lat: item.lat, lng: item.lng });
-    }
-
-    function selectP2pGpsLocation() {
-      const pt = state.userLocation || BODS_CONFIG.defaultLocation;
-      selectP2pPlace({
-        name: state.userLocation ? t('p2p_my_location') : 'Bolton Town Centre',
-        postcode: state.userLocation ? 'GPS' : 'BL1 1SE',
-        lat: pt.lat,
-        lng: pt.lng
-      });
-    }
-
-    function selectP2pSavedShortcut(slot) {
-      const saved = state.p2p.savedPlaces[slot];
-      if (saved) {
-        selectP2pPlace({ ...saved });
-      }
-    }
-
-    function saveCurrentPlaceToSlot(slot) {
-      const targetPlace = state.p2p.pickerTarget === 'origin' ? state.p2p.origin : state.p2p.dest;
-      const fallbackPt = targetPlace || (state.userLocation ? { name: t('p2p_my_location'), postcode: 'GPS', ...state.userLocation } : null);
-      if (!fallbackPt) return;
-      state.p2p.savedPlaces[slot] = { ...fallbackPt };
-      saveP2pPlaces();
-      showToast(t(slot === 'home' ? 'p2p_saved_home' : 'p2p_saved_work'));
-      renderP2pPickerResultsOnly();
-    }
-
-    function renderP2pPickerModal() {
-      const sheet = document.getElementById('p2p-picker-sheet');
-      if (!sheet) return;
-      const titleKey = state.p2p.pickerTarget === 'origin' ? 'p2p_picker_origin_title' : 'p2p_picker_dest_title';
-
-      sheet.innerHTML = `
-        <div class="w-full pt-2.5 pb-1 flex justify-center shrink-0">
-          <div class="w-10 h-1 rounded-full bg-slate-400/50 dark:bg-slate-500/60"></div>
-        </div>
-        <div class="px-4 pb-3 border-b theme-border shrink-0 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">${escapeHtml(t(titleKey))}</h3>
-            <button type="button" onclick="closeP2pPicker()" class="theme-muted w-8 h-8 rounded-full border text-xs font-bold text-slate-500 dark:text-slate-300">✕</button>
-          </div>
-          <input id="p2p-picker-input" type="text" value="${escapeHtml(state.p2p.pickerQuery)}" oninput="onP2pPickerInput(this.value)"
-                 placeholder="${escapeHtml(t('p2p_picker_placeholder'))}"
-                 class="theme-muted accent-focus-ring w-full h-11 px-3.5 rounded-xl border text-sm font-semibold text-slate-900 dark:text-white" />
-          <div class="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
-            <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">postcodes.io</span>
-            <span>+</span>
-            <span class="px-1.5 py-0.5 rounded accent-soft-bg accent-text font-bold">Photon OSM</span>
-            <span>${escapeHtml(t('p2p_picker_free_note'))}</span>
-          </div>
-        </div>
-        <div id="p2p-picker-results-box" data-scroll-area class="flex-1 overflow-y-auto px-4 py-3 space-y-2" style="padding-bottom: max(var(--sab), 16px);">
-        </div>`;
-
-      renderP2pPickerResultsOnly();
-    }
-
-    function renderP2pPickerResultsOnly() {
-      const box = document.getElementById('p2p-picker-results-box');
-      if (!box) return;
-      const q = (state.p2p.pickerQuery || '').trim();
-
-      if (state.p2p.pickerLoading) {
-        box.innerHTML = `<div class="py-10 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_picker_searching'))}</div>`;
-        return;
-      }
-
-      if (q.length >= 2) {
-        if (state.p2p.pickerResults.length === 0) {
-          box.innerHTML = `<div class="py-10 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_picker_no_match'))}</div>`;
-          return;
-        }
-        box.innerHTML = state.p2p.pickerResults.map((r, i) => `
-          <button type="button" onclick="selectP2pResultIndex(${i})"
-                  class="theme-muted w-full text-left p-3 rounded-2xl border active:scale-[0.99] transition flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(r.name)}</div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(r.sub)}</div>
-            </div>
-            ${r.postcode ? `<span class="px-2 py-0.5 rounded-lg theme-card border text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(r.postcode)}</span>` : ''}
-          </button>`).join('');
-        return;
-      }
-
-      const home = state.p2p.savedPlaces.home;
-      const work = state.p2p.savedPlaces.work;
-      const isZh = state.prefs.lang === 'zh-HK';
-
-      box.innerHTML = `
-        <button type="button" onclick="selectP2pGpsLocation()"
-                class="theme-muted w-full text-left p-3 rounded-2xl border flex items-center gap-2.5 active:scale-[0.99] transition">
-          <span class="text-base">📍</span>
-          <div class="min-w-0">
-            <div class="text-xs font-extrabold accent-text">${escapeHtml(t('p2p_my_location'))}</div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400">${state.userLocation ? 'GPS ✓' : 'Bolton Town Centre (Default)'}</div>
-          </div>
-        </button>
-
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="${home ? "selectP2pSavedShortcut('home')" : "saveCurrentPlaceToSlot('home')"}"
-                  class="theme-muted text-left p-2.5 rounded-2xl border active:scale-[0.99] transition">
-            <div class="text-xs font-extrabold text-slate-900 dark:text-white">🏠 ${escapeHtml(t('p2p_home_lbl'))}</div>
-            <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(home ? home.name : t('p2p_set_home'))}</div>
-          </button>
-          <button type="button" onclick="${work ? "selectP2pSavedShortcut('work')" : "saveCurrentPlaceToSlot('work')"}"
-                  class="theme-muted text-left p-2.5 rounded-2xl border active:scale-[0.99] transition">
-            <div class="text-xs font-extrabold text-slate-900 dark:text-white">💼 ${escapeHtml(t('p2p_work_lbl'))}</div>
-            <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(work ? work.name : t('p2p_set_work'))}</div>
-          </button>
-        </div>
-
-        <div class="pt-2 space-y-1.5">
-          <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400 px-0.5">${escapeHtml(t('p2p_quick_demos'))}</div>
-          ${P2P_DEMO_SHORTCUTS.map(d => `
-            <button type="button" onclick="closeP2pPicker(); applyP2pDemoShortcut('${d.id}')"
-                    class="theme-card w-full text-left p-3 rounded-2xl border active:scale-[0.99] transition">
-              <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(isZh ? d.labelZh : d.labelEn)}</div>
-              <div class="text-[11px] accent-text font-semibold truncate mt-0.5">${escapeHtml(isZh ? d.subZh : d.subEn)}</div>
-            </button>`).join('')}
-        </div>`;
     }
 
     function renderP2pHopperBadgeHtml(opt) {
@@ -6985,14 +7328,342 @@
       </span>`;
     }
 
+    /**
+     * Plan Tab: Inline Input Box & Falling Dropdown Search (Zero Demos, Settings-Synced Home/Work)
+     */
+    let p2pInlineTimer = null;
+
+    /**
+     * Keyboard-Safe Dropdown Geometry & Scroll-to-Dismiss Engine (visualViewport)
+     * Keeps Plan & Settings falling dropdowns strictly above iOS / Android native soft keyboards.
+     */
+    function isP2pSoftKeyboardOpen() {
+      if (window.visualViewport && (window.innerHeight - window.visualViewport.height) > 110) {
+        return true;
+      }
+      const ae = document.activeElement;
+      return !!(ae && (
+        ae.id === 'p2p-inp-origin' ||
+        ae.id === 'p2p-inp-dest' ||
+        ae.id === 'p2p-setting-inp-home' ||
+        ae.id === 'p2p-setting-inp-work'
+      ));
+    }
+
+    function getP2pViewportBottomY() {
+      if (window.visualViewport) {
+        return window.visualViewport.offsetTop + window.visualViewport.height;
+      }
+      return window.innerHeight;
+    }
+
+    function updateP2pKbFooterVisibility() {
+      const kbOpen = isP2pSoftKeyboardOpen();
+      state.p2p.keyboardVisible = kbOpen;
+      document.querySelectorAll('.js-p2p-kb-footer').forEach(el => {
+        el.classList.toggle('hidden', !kbOpen);
+      });
+    }
+
+    function syncP2pDropdownGeometry() {
+      const bottomY = getP2pViewportBottomY();
+      const dd = document.getElementById('p2p-inline-dropdown');
+      const card = document.getElementById('p2p-input-card');
+      if (dd && !dd.classList.contains('hidden') && card) {
+        dd.style.top = `${card.offsetTop + card.offsetHeight + 6}px`;
+        const rect = dd.getBoundingClientRect();
+        const avail = Math.floor(bottomY - rect.top - 12);
+        dd.style.maxHeight = `${Math.max(120, Math.min(440, avail))}px`;
+      }
+
+      if (state.p2p.editingSettingSlot) {
+        const sdd = document.getElementById(`p2p-setting-dd-${state.p2p.editingSettingSlot}`);
+        if (sdd && !sdd.classList.contains('hidden')) {
+          const rect = sdd.getBoundingClientRect();
+          const avail = Math.floor(bottomY - rect.top - 12);
+          sdd.style.maxHeight = `${Math.max(120, Math.min(300, avail))}px`;
+        }
+      }
+      updateP2pKbFooterVisibility();
+    }
+
+    function dismissP2pKeyboardKeepDropdown() {
+      const ae = document.activeElement;
+      if (ae && ae.tagName === 'INPUT' && typeof ae.blur === 'function') {
+        ae.blur();
+      }
+      state.p2p.keyboardVisible = false;
+      requestAnimationFrame(syncP2pDropdownGeometry);
+      setTimeout(syncP2pDropdownGeometry, 220);
+    }
+
+    function onP2pDropdownScroll(scrollEl) {
+      if (scrollEl && scrollEl.scrollTop > 12 && isP2pSoftKeyboardOpen()) {
+        dismissP2pKeyboardKeepDropdown();
+      }
+    }
+
+    function initP2pKeyboardGuard() {
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncP2pDropdownGeometry);
+        window.visualViewport.addEventListener('scroll', syncP2pDropdownGeometry);
+      }
+      window.addEventListener('resize', syncP2pDropdownGeometry);
+    }
+
+    function goToSettingsForP2pSlot(slot) {
+      closeP2pInlineDropdown(false);
+      showToast(t('p2p_goto_settings_toast').replace('{slot}', t(slot === 'home' ? 'p2p_home_lbl' : 'p2p_work_lbl')));
+      switchTab('settings');
+      startEditP2pSettingSlot(slot);
+    }
+
+    function openP2pInlineDropdown(field) {
+      state.p2p.activeInputField = field;
+      const inp = document.getElementById(`p2p-inp-${field}`);
+      const dd = document.getElementById('p2p-inline-dropdown');
+      const bd = document.getElementById('p2p-dropdown-backdrop');
+      const card = document.getElementById('p2p-input-card');
+      if (dd && card) {
+        dd.style.top = `${card.offsetTop + card.offsetHeight + 6}px`;
+        dd.classList.remove('hidden');
+      }
+      if (bd) bd.classList.remove('hidden');
+
+      const val = (inp && inp.value ? inp.value : '').trim();
+      if (val.length >= 2) {
+        onP2pInlineInput(field, val);
+      } else {
+        state.p2p.dropdownResults = [];
+        state.p2p.dropdownLoading = false;
+        renderP2pInlineDropdownOnly();
+      }
+      requestAnimationFrame(syncP2pDropdownGeometry);
+      setTimeout(syncP2pDropdownGeometry, 240);
+    }
+
+    function closeP2pInlineDropdown(syncInputs = true) {
+      state.p2p.activeInputField = null;
+      const ae = document.activeElement;
+      if (ae && (ae.id === 'p2p-inp-origin' || ae.id === 'p2p-inp-dest') && typeof ae.blur === 'function') {
+        ae.blur();
+      }
+      const dd = document.getElementById('p2p-inline-dropdown');
+      const bd = document.getElementById('p2p-dropdown-backdrop');
+      if (dd) dd.classList.add('hidden');
+      if (bd) bd.classList.add('hidden');
+
+      if (syncInputs) {
+        ['origin', 'dest'].forEach(f => {
+          const place = state.p2p[f];
+          const inp = document.getElementById(`p2p-inp-${f}`);
+          const pcEl = document.getElementById(`p2p-pc-${f}`);
+          const clrBtn = document.getElementById(`p2p-clear-${f}`);
+          if (inp) inp.value = place ? place.name : '';
+          if (pcEl) {
+            const showPc = !!(place && place.postcode && place.postcode !== place.name);
+            pcEl.textContent = showPc ? place.postcode : '';
+            pcEl.classList.toggle('hidden', !showPc);
+          }
+          if (clrBtn) clrBtn.classList.toggle('hidden', !(inp && inp.value));
+        });
+      }
+    }
+
+    function onP2pInlineInput(field, rawVal) {
+      state.p2p.activeInputField = field;
+      const clrBtn = document.getElementById(`p2p-clear-${field}`);
+      if (clrBtn) clrBtn.classList.toggle('hidden', !rawVal);
+      const pcEl = document.getElementById(`p2p-pc-${field}`);
+      if (pcEl) pcEl.classList.add('hidden');
+
+      clearTimeout(p2pInlineTimer);
+      const q = String(rawVal || '').trim();
+      if (q.length < 2) {
+        state.p2p.dropdownResults = [];
+        state.p2p.dropdownLoading = false;
+        renderP2pInlineDropdownOnly();
+        return;
+      }
+
+      state.p2p.dropdownLoading = true;
+      renderP2pInlineDropdownOnly();
+      p2pInlineTimer = setTimeout(async () => {
+        const list = await fetchUkPlacesList(q);
+        const inp = document.getElementById(`p2p-inp-${field}`);
+        if (state.p2p.activeInputField !== field || !inp || inp.value.trim() !== q) return;
+        state.p2p.dropdownResults = list;
+        state.p2p.dropdownLoading = false;
+        renderP2pInlineDropdownOnly();
+      }, 280);
+    }
+
+    function clearP2pInputField(field) {
+      state.p2p[field] = null;
+      state.p2p.options = [];
+      state.p2p.dropdownResults = [];
+      state.p2p.dropdownLoading = false;
+      renderPanel({ preserveScroll: false });
+      setTimeout(() => {
+        const inp = document.getElementById(`p2p-inp-${field}`);
+        if (inp) {
+          inp.focus();
+          openP2pInlineDropdown(field);
+        }
+      }, 30);
+    }
+
+    function applyPlaceToP2pField(field, placeObj) {
+      if (!placeObj) return;
+      state.p2p[field] = {
+        name: placeObj.name,
+        postcode: placeObj.postcode || '',
+        lat: placeObj.lat,
+        lng: placeObj.lng
+      };
+      closeP2pInlineDropdown(false);
+      if (state.p2p.origin && state.p2p.dest) {
+        runP2pSearch();
+      } else {
+        renderPanel({ preserveScroll: false });
+      }
+    }
+
+    function pickP2pInlineResult(idx) {
+      const item = state.p2p.dropdownResults[idx];
+      if (!item) return;
+      const target = state.p2p.activeInputField || (!state.p2p.origin ? 'origin' : 'dest');
+      applyPlaceToP2pField(target, item);
+    }
+
+    function useP2pGpsForInline() {
+      const pt = state.userLocation || BODS_CONFIG.defaultLocation;
+      const target = state.p2p.activeInputField || (!state.p2p.origin ? 'origin' : 'dest');
+      applyPlaceToP2pField(target, {
+        name: state.userLocation ? t('p2p_my_location') : 'Bolton Town Centre',
+        postcode: state.userLocation ? 'GPS' : 'BL1 1SE',
+        lat: pt.lat,
+        lng: pt.lng
+      });
+    }
+
+    function tapP2pSavedPlaceChip(slot) {
+      const saved = state.p2p.savedPlaces[slot];
+      if (!saved) {
+        goToSettingsForP2pSlot(slot);
+        return;
+      }
+      const target = state.p2p.activeInputField || (state.p2p.origin ? 'dest' : 'origin');
+      applyPlaceToP2pField(target, saved);
+    }
+
+    function renderP2pInlineDropdownOnly() {
+      const dd = document.getElementById('p2p-inline-dropdown');
+      const field = state.p2p.activeInputField;
+      if (!dd || !field) return;
+
+      const inp = document.getElementById(`p2p-inp-${field}`);
+      const q = (inp && inp.value ? inp.value : '').trim();
+
+      if (state.p2p.dropdownLoading) {
+        dd.innerHTML = `<div class="p-4 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_picker_searching'))}</div>`;
+        requestAnimationFrame(syncP2pDropdownGeometry);
+        return;
+      }
+
+      if (q.length >= 2) {
+        if (!state.p2p.dropdownResults || state.p2p.dropdownResults.length === 0) {
+          dd.innerHTML = `<div class="p-4 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_picker_no_match'))}</div>`;
+          requestAnimationFrame(syncP2pDropdownGeometry);
+          return;
+        }
+        const kbOpen = isP2pSoftKeyboardOpen();
+        dd.innerHTML = `
+          <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border" onscroll="onP2pDropdownScroll(this)">
+            ${state.p2p.dropdownResults.map((r, i) => `
+              <button type="button" onmousedown="event.preventDefault()" onclick="pickP2pInlineResult(${i})"
+                      class="w-full text-left px-3.5 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 transition flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(r.name)}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(r.sub)}</div>
+                </div>
+                ${r.postcode ? `<span class="px-1.5 py-0.5 rounded-md theme-muted border text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(r.postcode)}</span>` : ''}
+              </button>`).join('')}
+          </div>
+          <div class="js-p2p-kb-footer ${kbOpen ? '' : 'hidden '}shrink-0 border-t theme-border theme-muted px-3 py-1.5 flex items-center justify-between gap-2">
+            <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(t('p2p_dd_scroll_hint'))}</span>
+            <button type="button" onmousedown="event.preventDefault()" onclick="dismissP2pKeyboardKeepDropdown()"
+                    class="shrink-0 px-2.5 py-1 rounded-lg theme-card border text-[11px] font-extrabold accent-text active:scale-95 transition">
+              ${escapeHtml(t('p2p_dd_hide_kb'))}
+            </button>
+          </div>`;
+        requestAnimationFrame(syncP2pDropdownGeometry);
+        return;
+      }
+
+      const home = state.p2p.savedPlaces.home;
+      const work = state.p2p.savedPlaces.work;
+      const savedRows = [];
+      if (home) {
+        savedRows.push(`
+          <button type="button" onmousedown="event.preventDefault()" onclick="tapP2pSavedPlaceChip('home')"
+                  class="w-full text-left px-3.5 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-sm">🏠</span>
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(t('p2p_home_lbl'))}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(home.name)}</div>
+              </div>
+            </div>
+            ${home.postcode ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(home.postcode)}</span>` : ''}
+          </button>`);
+      }
+      if (work) {
+        savedRows.push(`
+          <button type="button" onmousedown="event.preventDefault()" onclick="tapP2pSavedPlaceChip('work')"
+                  class="w-full text-left px-3.5 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-sm">💼</span>
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(t('p2p_work_lbl'))}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(work.name)}</div>
+              </div>
+            </div>
+            ${work.postcode ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(work.postcode)}</span>` : ''}
+          </button>`);
+      }
+
+      const setupLink = (!home || !work)
+        ? `<button type="button" onmousedown="event.preventDefault()" onclick="goToSettingsForP2pSlot('${!home ? 'home' : 'work'}')"
+                   class="w-full text-left px-3.5 py-2.5 theme-muted text-[11px] font-bold accent-text hover:underline">
+             ${escapeHtml(t('p2p_dd_setup_places'))}
+           </button>`
+        : '';
+
+      dd.innerHTML = `
+        <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border">
+          <button type="button" onmousedown="event.preventDefault()" onclick="useP2pGpsForInline()"
+                  class="w-full text-left px-3.5 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-2.5">
+            <span class="text-sm">📍</span>
+            <span class="text-xs font-extrabold accent-text">${escapeHtml(t('p2p_gps_chip'))}</span>
+          </button>
+          ${savedRows.join('')}
+          ${setupLink}
+          <div class="px-3.5 py-2 text-[10px] text-slate-400 dark:text-slate-500">${escapeHtml(t('p2p_dd_type_hint'))}</div>
+        </div>`;
+      requestAnimationFrame(syncP2pDropdownGeometry);
+    }
+
     function renderPlanTabHtml() {
-      const { origin, dest, sortMode, loading, options, usingDemoTiles } = state.p2p;
-      const isZh = state.prefs.lang === 'zh-HK';
+      const { origin, dest, sortMode, loading, options, usingDemoTiles, savedPlaces } = state.p2p;
+      const home = savedPlaces && savedPlaces.home;
+      const work = savedPlaces && savedPlaces.work;
       const sorted = getSortedP2pOptions();
 
       const sortModes = [
         { id: 'cheapest', lbl: t('p2p_sort_cheapest') },
         { id: 'fastest', lbl: t('p2p_sort_fastest') },
+        { id: 'fewest', lbl: t('p2p_sort_fewest') },
         { id: 'direct', lbl: t('p2p_sort_direct') },
         { id: 'walk', lbl: t('p2p_sort_walk') }
       ];
@@ -7000,20 +7671,11 @@
       let bodyHtml = '';
       if (!origin || !dest) {
         bodyHtml = `
-          <div class="px-4 py-6 max-w-2xl mx-auto w-full space-y-4">
-            <div class="theme-card rounded-2xl border p-4 text-center space-y-2">
+          <div class="px-4 py-6 max-w-2xl mx-auto w-full">
+            <div class="theme-card rounded-2xl border p-5 text-center space-y-2">
               <div class="text-3xl">🗺️</div>
-              <div class="text-sm font-extrabold text-slate-900 dark:text-white">${escapeHtml(t('p2p_empty_prompt_title'))}</div>
-              <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${escapeHtml(t('p2p_empty_prompt_desc'))}</p>
-            </div>
-            <div class="space-y-2">
-              <div class="text-xs font-extrabold text-slate-500 dark:text-slate-400 px-0.5">${escapeHtml(t('p2p_quick_demos'))}</div>
-              ${P2P_DEMO_SHORTCUTS.map(d => `
-                <button type="button" onclick="applyP2pDemoShortcut('${d.id}')"
-                        class="theme-card theme-card-interactive w-full text-left p-3.5 rounded-2xl border shadow-sm active:scale-[0.99] transition space-y-1">
-                  <div class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(isZh ? d.labelZh : d.labelEn)}</div>
-                  <div class="text-[11px] font-semibold accent-text">${escapeHtml(isZh ? d.subZh : d.subEn)}</div>
-                </button>`).join('')}
+              <div class="text-sm font-extrabold text-slate-900 dark:text-white">${escapeHtml(t('p2p_empty_title_v2'))}</div>
+              <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${escapeHtml(t('p2p_empty_desc_v2'))}</p>
             </div>
           </div>`;
       } else if (loading) {
@@ -7023,7 +7685,7 @@
             <div class="text-sm font-semibold text-slate-600 dark:text-slate-300">${escapeHtml(t('p2p_searching'))}</div>
           </div>`;
       } else if (sorted.length === 0) {
-        const msgKey = (sortMode === 'direct' && options.length > 0) ? 'p2p_no_direct' : 'p2p_no_results';
+        const msgKey = (sortMode === 'direct' && options.length > 0) ? 'p2p_no_direct' : 'p2p_no_results_v2';
         bodyHtml = `
           <div class="py-12 px-6 text-center space-y-3 max-w-md mx-auto">
             <div class="text-3xl">🚌</div>
@@ -7035,24 +7697,32 @@
           const leg1 = opt.legs[0];
           const badges = opt.legs.map((lg, i) => `
             ${i > 0 ? '<span class="text-slate-400 font-extrabold text-xs">→</span>' : ''}
-            <span class="min-w-[44px] h-8 px-2 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm"
+            <span class="min-w-[40px] h-8 px-2 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm"
                   style="background:${escapeHtml(lg.bg)};color:${escapeHtml(lg.fg)};">${escapeHtml(lg.number)}</span>`
           ).join('');
+          const xferPill = opt.transfers > 0
+            ? `<span class="ml-0.5 px-1.5 py-0.5 rounded-md theme-muted text-[10px] font-bold text-slate-500 dark:text-slate-300">${escapeHtml(t(opt.transfers === 1 ? 'p2p_xfer_1_tag' : 'p2p_xfer_2_tag'))}</span>`
+            : '';
           const fareStrike = opt.fareOrig > opt.farePaid
             ? `<span class="text-[11px] text-slate-400 line-through tabular-nums mr-1">£${opt.fareOrig.toFixed(2)}</span>`
             : '';
           const depTxt = leg1.isLive
             ? t('p2p_live_dep').replace('{m}', leg1.depMins).replace('{stop}', leg1.boardStop.name)
             : t('p2p_sched_dep').replace('{t}', leg1.depTime).replace('{stop}', leg1.boardStop.name);
-          const xferTxt = opt.transfer
-            ? `⇄ ${t('p2p_xfer_summary').replace('{hub}', opt.transfer.hub).replace('{w}', opt.transfer.walkMins)} · ${t('p2p_walk_total').replace('{m}', opt.totalWalkMins)}`
-            : `🚌 ${t('p2p_direct_tag')} · ${t('p2p_walk_total').replace('{m}', opt.totalWalkMins)}`;
+
+          const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
+          let xferTxt = `🚌 ${t('p2p_direct_tag')} · ${t('p2p_walk_total').replace('{m}', opt.totalWalkMins)}`;
+          if (xfers.length === 1) {
+            xferTxt = `⇄ ${t('p2p_xfer_summary').replace('{hub}', xfers[0].hub).replace('{w}', xfers[0].walkMins)} · ${t('p2p_walk_total').replace('{m}', opt.totalWalkMins)}`;
+          } else if (xfers.length >= 2) {
+            xferTxt = `⇄ ${t('p2p_xfer_chain').replace('{hubs}', xfers.map(x => x.hub).join(' → ')).replace('{w}', opt.totalWalkMins)}`;
+          }
 
           return `
             <div onclick="openP2pOptionDetail('${escapeHtml(opt.id)}')" role="button" tabindex="0"
                  class="theme-card theme-card-interactive p-3.5 rounded-2xl border shadow-sm cursor-pointer active:scale-[0.99] transition space-y-2.5">
               <div class="flex items-start justify-between gap-2">
-                <div class="flex items-center gap-1.5 flex-wrap">${badges}</div>
+                <div class="flex items-center gap-1.5 flex-wrap">${badges}${xferPill}</div>
                 <div class="text-right shrink-0 flex items-baseline">
                   ${fareStrike}
                   <span class="text-base font-extrabold tabular-nums ${opt.hopperStatus === 'free' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">£${opt.farePaid.toFixed(2)}</span>
@@ -7074,7 +7744,7 @@
 
         bodyHtml = `
           <div class="px-4 py-2 theme-muted border-b theme-border flex items-center justify-between text-[11px] max-w-2xl mx-auto w-full">
-            <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${escapeHtml(t(usingDemoTiles ? 'p2p_demo_mode_tag' : 'p2p_live_tiles_tag'))}</span>
+            <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${escapeHtml(t(usingDemoTiles ? 'p2p_demo_tiles_v2' : 'p2p_live_tiles_v2'))}</span>
             <span class="font-extrabold accent-text shrink-0 pl-2 tabular-nums">${escapeHtml(t('p2p_found_count').replace('{n}', sorted.length))}</span>
           </div>
           <div class="px-4 pt-3 pb-6 space-y-2.5 max-w-2xl mx-auto w-full">
@@ -7082,33 +7752,78 @@
           </div>`;
       }
 
+      const showOrigPc = !!(origin && origin.postcode && origin.postcode !== origin.name);
+      const showDestPc = !!(dest && dest.postcode && dest.postcode !== dest.name);
+
       return `
-        <div class="flex-1 flex flex-col min-h-0">
-          <div class="px-4 pt-3 pb-2.5 border-b theme-border shrink-0 max-w-2xl mx-auto w-full space-y-2.5">
-            <div class="theme-card rounded-2xl border p-2.5 shadow-sm flex items-center gap-2">
+        <div class="flex-1 flex flex-col min-h-0 relative">
+          <div id="p2p-search-anchor" class="px-4 pt-3 pb-2.5 border-b theme-border shrink-0 max-w-2xl mx-auto w-full space-y-2.5 relative z-30">
+            <div id="p2p-input-card" class="theme-card rounded-2xl border p-2.5 shadow-sm flex items-center gap-2">
               <div class="flex flex-col items-center justify-center gap-1 pl-1 shrink-0">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20"></span>
-                <span class="w-0.5 h-5 rounded-full bg-slate-300 dark:bg-slate-600"></span>
+                <span class="w-0.5 h-6 rounded-full bg-slate-300 dark:bg-slate-600"></span>
                 <span class="w-2.5 h-2.5 rounded-full bg-rose-500 ring-4 ring-rose-500/20"></span>
               </div>
+
               <div class="flex-1 min-w-0 divide-y theme-border">
-                <button type="button" onclick="openP2pPicker('origin')" class="w-full text-left py-1.5 px-1.5 flex items-center justify-between gap-2">
-                  <div class="min-w-0">
+                <div class="py-1 px-1.5 flex items-center gap-1.5">
+                  <div class="flex-1 min-w-0">
                     <div class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">${escapeHtml(t('p2p_origin_lbl'))}</div>
-                    <div class="text-xs font-extrabold ${origin ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500'} truncate mt-0.5">${escapeHtml(origin ? origin.name : t('p2p_tap_to_pick'))}</div>
+                    <input id="p2p-inp-origin" type="text" autocomplete="off" spellcheck="false"
+                           value="${escapeHtml(origin ? origin.name : '')}"
+                           onfocus="openP2pInlineDropdown('origin')"
+                           oninput="onP2pInlineInput('origin', this.value)"
+                           placeholder="${escapeHtml(t('p2p_input_placeholder'))}"
+                           class="w-full bg-transparent text-sm font-extrabold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-medium focus:outline-none mt-0.5" />
                   </div>
-                  ${origin && origin.postcode ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(origin.postcode)}</span>` : ''}
-                </button>
-                <button type="button" onclick="openP2pPicker('dest')" class="w-full text-left py-1.5 px-1.5 flex items-center justify-between gap-2">
-                  <div class="min-w-0">
+                  <span id="p2p-pc-origin" class="${showOrigPc ? '' : 'hidden '}text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(showOrigPc ? origin.postcode : '')}</span>
+                  <button id="p2p-clear-origin" type="button" onmousedown="event.preventDefault()" onclick="clearP2pInputField('origin')"
+                          class="${origin ? '' : 'hidden '}w-6 h-6 rounded-full theme-muted text-slate-400 hover:text-slate-600 dark:hover:text-white text-xs font-bold flex items-center justify-center shrink-0">✕</button>
+                </div>
+
+                <div class="py-1 pt-1.5 px-1.5 flex items-center gap-1.5">
+                  <div class="flex-1 min-w-0">
                     <div class="text-[10px] font-bold text-rose-600 dark:text-rose-400">${escapeHtml(t('p2p_dest_lbl'))}</div>
-                    <div class="text-xs font-extrabold ${dest ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500'} truncate mt-0.5">${escapeHtml(dest ? dest.name : t('p2p_tap_to_pick'))}</div>
+                    <input id="p2p-inp-dest" type="text" autocomplete="off" spellcheck="false"
+                           value="${escapeHtml(dest ? dest.name : '')}"
+                           onfocus="openP2pInlineDropdown('dest')"
+                           oninput="onP2pInlineInput('dest', this.value)"
+                           placeholder="${escapeHtml(t('p2p_input_placeholder'))}"
+                           class="w-full bg-transparent text-sm font-extrabold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-medium focus:outline-none mt-0.5" />
                   </div>
-                  ${dest && dest.postcode ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(dest.postcode)}</span>` : ''}
-                </button>
+                  <span id="p2p-pc-dest" class="${showDestPc ? '' : 'hidden '}text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(showDestPc ? dest.postcode : '')}</span>
+                  <button id="p2p-clear-dest" type="button" onmousedown="event.preventDefault()" onclick="clearP2pInputField('dest')"
+                          class="${dest ? '' : 'hidden '}w-6 h-6 rounded-full theme-muted text-slate-400 hover:text-slate-600 dark:hover:text-white text-xs font-bold flex items-center justify-center shrink-0">✕</button>
+                </div>
               </div>
+
               <button type="button" onclick="swapP2pOriginDest()" class="theme-muted-btn w-9 h-9 rounded-xl border flex items-center justify-center text-sm font-extrabold accent-text active:scale-90 transition shrink-0">⇅</button>
             </div>
+
+            <!-- Quick-Access Row Inside Input Area: GPS + Home + Work (Configured in Settings) -->
+            <div data-region-bar class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button type="button" onmousedown="event.preventDefault()" onclick="useP2pGpsForInline()"
+                      class="shrink-0 px-2.5 py-1 rounded-xl theme-muted border text-[11px] font-bold accent-text flex items-center gap-1 active:scale-95 transition">
+                <span>📍</span><span>${escapeHtml(t('p2p_gps_chip'))}</span>
+              </button>
+              <button type="button" onmousedown="event.preventDefault()" onclick="tapP2pSavedPlaceChip('home')"
+                      class="shrink-0 px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1 active:scale-95 transition ${home ? 'theme-card text-slate-900 dark:text-white' : 'theme-muted border-dashed text-slate-500 dark:text-slate-400'}">
+                <span>🏠</span><span>${escapeHtml(t('p2p_home_lbl'))}</span>
+                ${home
+                  ? `<span class="text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[92px] truncate">· ${escapeHtml(home.postcode || home.name)}</span>`
+                  : `<span class="text-[10px] accent-text font-semibold">(${escapeHtml(t('p2p_not_set_short'))})</span>`}
+              </button>
+              <button type="button" onmousedown="event.preventDefault()" onclick="tapP2pSavedPlaceChip('work')"
+                      class="shrink-0 px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1 active:scale-95 transition ${work ? 'theme-card text-slate-900 dark:text-white' : 'theme-muted border-dashed text-slate-500 dark:text-slate-400'}">
+                <span>💼</span><span>${escapeHtml(t('p2p_work_lbl'))}</span>
+                ${work
+                  ? `<span class="text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[92px] truncate">· ${escapeHtml(work.postcode || work.name)}</span>`
+                  : `<span class="text-[10px] accent-text font-semibold">(${escapeHtml(t('p2p_not_set_short'))})</span>`}
+              </button>
+            </div>
+
+            <!-- Inline Falling Dropdown Anchored Directly Under Input Box -->
+            <div id="p2p-inline-dropdown" class="hidden p2p-dropdown-fall absolute left-4 right-4 z-50 theme-card rounded-2xl border shadow-2xl overflow-hidden flex flex-col" style="top: 120px;"></div>
 
             <div data-region-bar class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               ${sortModes.map(m => `
@@ -7118,6 +7833,8 @@
                 </button>`).join('')}
             </div>
           </div>
+
+          <div id="p2p-dropdown-backdrop" class="hidden absolute inset-0 z-20 bg-slate-950/35 backdrop-blur-[1px]" onclick="closeP2pInlineDropdown()"></div>
 
           <div data-scroll-area class="flex-1 overflow-y-auto">
             ${bodyHtml}
@@ -7129,51 +7846,50 @@
       const opt = state.p2p.options.find(o => o.id === state.p2p.activeOptionId);
       if (!opt) return '';
 
-      const leg1 = opt.legs[0];
-      const leg2 = opt.legs[1] || null;
+      const legs = opt.legs || [];
+      const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
       const fareStrike = opt.fareOrig > opt.farePaid
         ? `<span class="text-xs text-slate-400 line-through tabular-nums mr-1.5">£${opt.fareOrig.toFixed(2)}</span>`
         : '';
 
+      const formatTapNote = (tp) => {
+        if (tp.noteType === 'first_hopper') return t('p2p_tap_first_hopper');
+        if (tp.noteType === 'free_hopper') return t('p2p_tap_free_hopper').replace('{m}', tp.elapsed);
+        if (tp.noteType === 'warn_hopper') return t('p2p_tap_warn_hopper').replace('{m}', tp.elapsed);
+        if (tp.noteType === 'new_hopper') return t('p2p_tap_new_hopper');
+        if (tp.noteType === 'daily_cap') return t('p2p_tap_daily_cap');
+        return t('p2p_tap_standard').replace('{scheme}', tp.schemeLabel || '');
+      };
+
       let hopperCardHtml = '';
-      if (opt.transfer && leg2) {
-        const pct = Math.min(100, Math.round((opt.hopElapsedMins / 60) * 100));
+      if (legs.length >= 2) {
         let cardTheme = 'bg-emerald-500/12 border-emerald-500/35';
-        let barColor = 'bg-emerald-500';
-        let noteText = t('p2p_hop_ok_note');
-        if (opt.hopperStatus === 'warn') {
-          cardTheme = 'bg-amber-500/12 border-amber-500/40';
-          barColor = 'bg-amber-500';
-          noteText = t('p2p_hop_warn_note').replace('{hop}', opt.hopElapsedMins);
-        } else if (opt.hopperStatus === 'expired') {
-          cardTheme = 'theme-muted';
-          barColor = 'bg-slate-400';
-          noteText = t('p2p_hop_expired_note');
-        } else if (opt.hopperStatus === 'none') {
-          cardTheme = 'bg-rose-500/10 border-rose-500/35';
-          barColor = 'bg-rose-500';
-          noteText = t('p2p_cross_op_note')
-            .replace('{op1}', String(leg1.operator || '').split('(')[0].trim())
-            .replace('{op2}', String(leg2.operator || '').split('(')[0].trim());
-        }
+        if (opt.hopperStatus === 'warn') cardTheme = 'bg-amber-500/12 border-amber-500/40';
+        else if (opt.hopperStatus === 'expired') cardTheme = 'theme-muted';
+        else if (opt.hopperStatus === 'none') cardTheme = 'bg-rose-500/10 border-rose-500/35';
+
+        const tapsHtml = (opt.tapBreakdown || []).map(tp => `
+          <div class="flex items-start justify-between gap-2 text-[11px] theme-card rounded-xl border px-2.5 py-2">
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 dark:text-white">
+                <span class="tabular-nums">${escapeHtml(tp.time)}</span> · ${escapeHtml(tp.legNum)}
+                <span class="text-[10px] font-semibold text-slate-400 ml-1">(+${tp.minMark}m)</span>
+              </div>
+              <div class="text-[10px] ${tp.free ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-slate-500 dark:text-slate-400'} mt-0.5">
+                ${escapeHtml(formatTapNote(tp))}
+              </div>
+            </div>
+            <span class="font-extrabold tabular-nums shrink-0 ${tp.free ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${escapeHtml(tp.amount)}</span>
+          </div>`).join('');
 
         hopperCardHtml = `
           <div class="rounded-2xl border p-3.5 space-y-2.5 ${cardTheme}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(t('p2p_fare_card_title'))}</span>
-              <span class="text-[11px] font-extrabold tabular-nums text-slate-700 dark:text-slate-200">${escapeHtml(leg1.fareText)} + ${escapeHtml(leg2.fareText)}</span>
+              <span class="text-[11px] font-extrabold tabular-nums text-slate-700 dark:text-slate-200">${escapeHtml(legs.map(l => l.fareText).join(' + '))}</span>
             </div>
-            ${opt.hopperStatus !== 'none' ? `
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-[11px]">
-                  <span class="text-slate-600 dark:text-slate-300 font-semibold">${escapeHtml(t('p2p_hop_window_lbl'))}</span>
-                  <span class="font-extrabold tabular-nums text-slate-900 dark:text-white">${opt.hopElapsedMins} / 60 min</span>
-                </div>
-                <div class="w-full h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                  <div class="h-full rounded-full ${barColor}" style="width:${pct}%"></div>
-                </div>
-              </div>` : ''}
-            <div class="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed font-medium">${escapeHtml(noteText)}</div>
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_tap_timeline'))}</div>
+            <div class="space-y-1.5">${tapsHtml}</div>
             <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400">💳 ${escapeHtml(t('p2p_daily_cap').replace('{cap}', opt.dailyCap))}</div>
           </div>`;
       }
@@ -7245,12 +7961,23 @@
           <span class="font-bold text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(t('p2p_approx_min').replace('{m}', mins))}</span>
         </div>`;
 
-      const xferRow = opt.transfer ? `
-        <div class="accent-soft-bg accent-border border rounded-2xl p-3 space-y-1 text-xs">
-          <div class="font-extrabold accent-text">⇄ ${escapeHtml(t('p2p_xfer_at_title').replace('{hub}', opt.transfer.hub))}</div>
-          <div class="text-[11px] text-slate-700 dark:text-slate-200">🚶 ${escapeHtml(t('p2p_xfer_walk_desc').replace('{dist}', opt.transfer.walkM + 'm').replace('{m}', opt.transfer.walkMins))}</div>
-          <div class="text-[11px] text-slate-600 dark:text-slate-300">⏱️ ${escapeHtml(t('p2p_xfer_wait_desc').replace('{m}', opt.transfer.waitMins).replace('{t}', opt.transfer.nextDepTime))}</div>
-        </div>` : '';
+      let stepsHtml = walkRow(t('p2p_walk_to_stop').replace('{dist}', opt.walkStart.distM + 'm'), opt.walkStart.mins);
+      legs.forEach((lg, idx) => {
+        stepsHtml += renderLeg(lg, idx);
+        const xf = xfers[idx];
+        if (xf && idx < legs.length - 1) {
+          const xTitle = legs.length > 2
+            ? t('p2p_xfer_step_title').replace('{idx}', idx + 1).replace('{hub}', xf.hub)
+            : t('p2p_xfer_at_title').replace('{hub}', xf.hub);
+          stepsHtml += `
+            <div class="accent-soft-bg accent-border border rounded-2xl p-3 space-y-1 text-xs">
+              <div class="font-extrabold accent-text">⇄ ${escapeHtml(xTitle)}</div>
+              <div class="text-[11px] text-slate-700 dark:text-slate-200">🚶 ${escapeHtml(t('p2p_xfer_walk_desc').replace('{dist}', xf.walkM + 'm').replace('{m}', xf.walkMins))}</div>
+              <div class="text-[11px] text-slate-600 dark:text-slate-300">⏱️ ${escapeHtml(t('p2p_xfer_wait_desc').replace('{m}', xf.waitMins).replace('{t}', xf.nextDepTime))}</div>
+            </div>`;
+        }
+      });
+      stepsHtml += walkRow(t('p2p_walk_to_dest').replace('{dist}', opt.walkEnd.distM + 'm'), opt.walkEnd.mins);
 
       return `
         <div class="flex-1 flex flex-col min-h-0">
@@ -7273,11 +8000,7 @@
 
           <div data-scroll-area class="flex-1 overflow-y-auto px-4 pt-3 pb-28 space-y-3">
             ${hopperCardHtml}
-            ${walkRow(t('p2p_walk_to_stop').replace('{dist}', opt.walkStart.distM + 'm'), opt.walkStart.mins)}
-            ${renderLeg(leg1, 0)}
-            ${xferRow}
-            ${leg2 ? renderLeg(leg2, 1) : ''}
-            ${walkRow(t('p2p_walk_to_dest').replace('{dist}', opt.walkEnd.distM + 'm'), opt.walkEnd.mins)}
+            ${stepsHtml}
             <p class="text-[10px] text-center text-slate-400 dark:text-slate-500 pt-1 leading-relaxed">${escapeHtml(t('p2p_fare_disclaimer'))}</p>
           </div>
         </div>`;
@@ -7405,8 +8128,7 @@
         if (state.timetableModal && state.timetableModal.open) return false;
         const pwaModal = document.getElementById('pwa-modal');
         if (pwaModal && !pwaModal.classList.contains('hidden')) return false;
-        const p2pModal = document.getElementById('p2p-picker-modal');
-        if (p2pModal && !p2pModal.classList.contains('hidden')) return false;
+        if (state.p2p && (state.p2p.activeInputField || state.p2p.editingSettingSlot)) return false;
         if (state.activeRouteId) return !state.loadingRouteId;
         return state.activeTab === 'nearby' || state.activeTab === 'saved';
       };
@@ -7501,7 +8223,7 @@
       stageEl.addEventListener('touchstart', (e) => {
         if (!e.touches || e.touches.length !== 1 || !isPtrAllowedNow()) return;
         const target = e.target;
-        if (target && target.closest && target.closest('[data-region-bar]')) return;
+        if (target && target.closest && target.closest('[data-region-bar], .p2p-dropdown-scroll')) return;
 
         const scrollEl = trackEl.querySelector('[data-scroll-area]');
         if (!scrollEl || scrollEl.scrollTop > 1) return;
@@ -7583,7 +8305,7 @@
       initSheetDragHandle();
       initGlobalSwipeCancelGuards();
       initPullToRefresh();
-
+      initP2pKeyboardGuard();
       // Load BODS routes & Numpad prefix index in parallel with immediate startup GPS
       bootstrapBodsData();
       requestInitialGpsLocation();
@@ -7624,8 +8346,8 @@
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
         if (state.timetableModal.open) closeStopTimetableModal();
-        const p2pModal = document.getElementById('p2p-picker-modal');
-        if (p2pModal && !p2pModal.classList.contains('hidden')) closeP2pPicker();
+        if (state.p2p.activeInputField) closeP2pInlineDropdown();
+        if (state.p2p.editingSettingSlot) cancelEditP2pSettingSlot();
       });
     })();
   </script>
