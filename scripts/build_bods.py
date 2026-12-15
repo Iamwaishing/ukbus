@@ -23,7 +23,7 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.4
+# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.5
 # - Primary source: DfT BODS GTFS (all UK or regional feed)
 # - Backfill source: Traveline National Dataset (TNDS) via curl FTP + DfT NaPTAN
 # - AdaptiveConcurrencyController starts at max 6 parallel FTP streams and
@@ -35,14 +35,25 @@ from zoneinfo import ZoneInfo
 # - 7-day independent UK schedule (Europe/London), per-stop exact times,
 #   mid-route starts, short workings, special detour variants, bank holidays,
 #   and school ServicedOrganisations calendars.
-# - NEW in v4.4: Exports compact UK-wide P2P spatial tiles (_site/data/p2p/)
-#   and UK Hopper/Fare scheme classification (Bee Network, TfL, Lothian, etc.)
-#   for zero-server-cost point-to-point journey planning in the browser.
+# - Exports compact UK-wide P2P spatial tiles (_site/data/p2p/) and UK
+#   Hopper/Fare scheme classification (Bee Network, TfL, Lothian, etc.).
+# - NEW in v4.5: Downloads DfT NaPTAN first and applies authoritative WGS84
+#   coordinates, indicators & bearings across ALL BODS and TNDS stops.
 # ==============================================================================
 
 FEED_SCOPE = os.environ.get("BODS_FEED", "all").strip() or "all"
 GTFS_URL = f"https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{FEED_SCOPE}/"
-NAPTAN_CSV_URL = "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv"
+NAPTAN_CSV_URL = "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=CSV"
+NAPTAN_BEARING_LABELS = {
+    "N": "Northbound",
+    "NE": "NE-bound",
+    "E": "Eastbound",
+    "SE": "SE-bound",
+    "S": "Southbound",
+    "SW": "SW-bound",
+    "W": "Westbound",
+    "NW": "NW-bound",
+}
 BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 
 TNDS_HOST = os.environ.get("TNDS_HOST", "ftp.tnds.basemap.co.uk").strip()
@@ -378,7 +389,7 @@ def fetch_uk_bank_holidays(date_objs):
     tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
     target_isos = {d.isoformat() for d, _, _ in date_objs}
     try:
-        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.4"})
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.5"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
@@ -418,75 +429,126 @@ def fetch_uk_bank_holidays(date_objs):
     return tags_by_region_date
 
 
+def compute_distance_meters(lat1, lng1, lat2, lng2):
+    d_lat = math.radians(lat2 - lat1)
+    d_lng = math.radians(lng2 - lng1)
+    avg_lat = math.radians((lat1 + lat2) * 0.5)
+    x = d_lng * math.cos(avg_lat)
+    return 6371000.0 * math.hypot(d_lat, x)
+
+
+def parse_naptan_csv_file(csv_path):
+    naptan_stops = {}
+    status_priority_by_atco = {}
+    with open(csv_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, [])
+        col_map = {h.strip(): i for i, h in enumerate(header)}
+        atco_col = col_map.get("ATCOCode", col_map.get("AtcoCode", -1))
+        lat_col = col_map.get("Latitude", -1)
+        lng_col = col_map.get("Longitude", -1)
+        common_col = col_map.get("CommonName", -1)
+        locality_col = col_map.get("LocalityName", -1)
+        indicator_col = col_map.get("Indicator", -1)
+        bearing_col = col_map.get("Bearing", -1)
+        status_col = col_map.get("Status", -1)
+
+        if atco_col < 0 or lat_col < 0 or lng_col < 0:
+            return naptan_stops
+
+        required_len = max(atco_col, lat_col, lng_col)
+        for row in reader:
+            row_len = len(row)
+            if row_len <= required_len:
+                continue
+            atco_raw = row[atco_col].strip()
+            lat_text = row[lat_col].strip()
+            lng_text = row[lng_col].strip()
+            if not atco_raw or not lat_text or not lng_text:
+                continue
+            try:
+                lat = round(float(lat_text), 6)
+                lng = round(float(lng_text), 6)
+            except Exception:
+                continue
+            if not (49.0 <= lat <= 61.5 and -8.5 <= lng <= 2.5):
+                continue
+
+            atco_key = atco_raw.upper()
+            status_val = row[status_col].strip().lower() if (status_col >= 0 and row_len > status_col) else "active"
+            priority = 2 if status_val in ("active", "new", "rev", "") else (1 if status_val == "pending" else 0)
+            prev_priority = status_priority_by_atco.get(atco_key, -1)
+            if priority < prev_priority:
+                continue
+
+            common_name = row[common_col].strip() if (common_col >= 0 and row_len > common_col) else ""
+            locality_name = row[locality_col].strip() if (locality_col >= 0 and row_len > locality_col) else ""
+            indicator = row[indicator_col].strip() if (indicator_col >= 0 and row_len > indicator_col) else ""
+            if not indicator and bearing_col >= 0 and row_len > bearing_col:
+                bearing_code = row[bearing_col].strip().upper()
+                indicator = NAPTAN_BEARING_LABELS.get(bearing_code, "")
+
+            if locality_name and common_name and locality_name.lower() not in common_name.lower():
+                display_name = f"{locality_name}, {common_name}"
+            else:
+                display_name = common_name or locality_name or atco_raw
+
+            naptan_stops[atco_key] = (display_name, indicator[:24], lat, lng)
+            status_priority_by_atco[atco_key] = priority
+    return naptan_stops
+
+
 def download_naptan_stops():
     """
-    Download official DfT NaPTAN CSV (free, keyless) for Great Britain stop
-    coordinates & indicators so TNDS TransXChange stops have exact lat/lng.
+    Download official DfT NaPTAN CSV (free, keyless) for authoritative Great Britain
+    WGS84 stop coordinates, indicators & bearings across both BODS and TNDS stops.
     """
-    naptan = {}
+    naptan_stops = {}
     csv_path = Path("naptan_stops.csv")
     t0 = time.monotonic()
+    downloaded = False
+
     try:
-        log(f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} ...")
-        req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.4"})
-        with urllib.request.urlopen(req, timeout=120) as resp, open(csv_path, "wb") as f:
-            while True:
-                chunk = resp.read(1024 * 1024)
-                if not chunk:
+        for attempt in range(1, 4):
+            try:
+                log(
+                    f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} "
+                    f"(attempt {attempt}/3) ..."
+                )
+                req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.5"})
+                with urllib.request.urlopen(req, timeout=150) as resp, open(csv_path, "wb") as f:
+                    while True:
+                        chunk = resp.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                if csv_path.exists() and csv_path.stat().st_size > 100000:
+                    downloaded = True
                     break
-                f.write(chunk)
+            except Exception as exc:
+                log(f"Warning: NaPTAN download attempt {attempt} failed: {exc}")
+                if attempt < 3:
+                    time.sleep(3 * attempt)
+
+        if not downloaded:
+            log("Warning: NaPTAN unavailable; falling back to BODS/TNDS inline coordinates.")
+            return naptan_stops
+
         log(
             f"Downloaded NaPTAN CSV ({csv_path.stat().st_size / (1024 * 1024):.1f} MB "
             f"in {time.monotonic() - t0:.1f}s)"
         )
-
         t_parse = time.monotonic()
-        with open(csv_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
-            reader = csv.reader(f)
-            header = next(reader, [])
-            col_map = {h.strip(): i for i, h in enumerate(header)}
-            i_atco = col_map.get("ATCOCode", col_map.get("AtcoCode", -1))
-            i_lat = col_map.get("Latitude", -1)
-            i_lng = col_map.get("Longitude", -1)
-            i_common = col_map.get("CommonName", -1)
-            i_loc = col_map.get("LocalityName", -1)
-            i_ind = col_map.get("Indicator", -1)
-
-            if i_atco >= 0 and i_lat >= 0 and i_lng >= 0:
-                max_req = max(i_atco, i_lat, i_lng)
-                for row in reader:
-                    rlen = len(row)
-                    if rlen <= max_req:
-                        continue
-                    atco = row[i_atco].strip()
-                    lat_s = row[i_lat].strip()
-                    lng_s = row[i_lng].strip()
-                    if not atco or not lat_s or not lng_s:
-                        continue
-                    try:
-                        lat = round(float(lat_s), 5)
-                        lng = round(float(lng_s), 5)
-                    except Exception:
-                        continue
-                    if not (49.0 <= lat <= 61.5 and -8.5 <= lng <= 2.5):
-                        continue
-                    common = row[i_common].strip() if (i_common >= 0 and rlen > i_common) else ""
-                    locality = row[i_loc].strip() if (i_loc >= 0 and rlen > i_loc) else ""
-                    ind = row[i_ind].strip()[:24] if (i_ind >= 0 and rlen > i_ind) else ""
-                    if locality and common and locality.lower() not in common.lower():
-                        name = f"{locality}, {common}"
-                    else:
-                        name = common or locality or atco
-                    naptan[atco] = (name, ind, lat, lng)
+        naptan_stops = parse_naptan_csv_file(csv_path)
         log(
-            f"Indexed {len(naptan):,} NaPTAN stops with WGS84 coordinates "
+            f"Indexed {len(naptan_stops):,} authoritative NaPTAN stops with WGS84 coordinates "
             f"({time.monotonic() - t_parse:.1f}s)"
         )
     except Exception as exc:
-        log(f"Warning: NaPTAN download failed ({exc}); TNDS will rely on BODS/inline coordinates.")
+        log(f"Warning: NaPTAN parsing failed ({exc}); falling back to BODS/TNDS inline coordinates.")
     finally:
         csv_path.unlink(missing_ok=True)
-    return naptan
+    return naptan_stops
 
 
 def fill_missing_times(seq_times):
@@ -1437,25 +1499,24 @@ def ensure_stop_indexed(atco, local_name, local_ind, local_lat, local_lng, stops
         return existing
 
     name = local_name
-    ind = local_ind
+    indicator = local_ind
     lat = local_lat
     lng = local_lng
 
-    nap = naptan_stops.get(atco)
-    if nap is not None:
-        n_name, n_ind, n_lat, n_lng = nap
+    naptan_record = naptan_stops.get(atco.upper())
+    if naptan_record is not None:
+        naptan_name, naptan_indicator, naptan_lat, naptan_lng = naptan_record
+        lat, lng = naptan_lat, naptan_lng
         if not name:
-            name = n_name
-        if not ind:
-            ind = n_ind
-        if lat is None or lng is None:
-            lat, lng = n_lat, n_lng
+            name = naptan_name
+        if not indicator:
+            indicator = naptan_indicator
 
     if lat is None or lng is None:
         return None
 
     idx = len(stops_list)
-    stops_list.append((atco, name or atco, (ind or "")[:24], round(lat, 5), round(lng, 5)))
+    stops_list.append((atco, name or atco, (indicator or "")[:24], round(lat, 6), round(lng, 6)))
     stop_id_to_idx[atco] = idx
     return idx
 
@@ -2159,18 +2220,16 @@ def merge_tnds_backfill(
     route_summaries,
     prefix_index_records,
     p2p_collector,
+    naptan_stops,
 ):
     if not TNDS_USER or not TNDS_PASS:
         log("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
         return 0, 0, [], []
 
     bank_hol_tags_by_region = fetch_uk_bank_holidays(date_objs)
-    naptan_stops = download_naptan_stops()
     target_regions = discover_tnds_region_files()
 
     if not target_regions:
-        del naptan_stops
-        gc.collect()
         return 0, 0, [], []
 
     tnds_written = 0
@@ -2307,7 +2366,6 @@ def merge_tnds_backfill(
         f"final parallel stream limit: {limiter.current_limit}"
     )
 
-    del naptan_stops
     gc.collect()
     return tnds_written, tnds_variants, completed_regions, failed_regions
 
@@ -2328,10 +2386,13 @@ def main():
     today, today_str, date_to_bit, date_list, date_objs, iso_dates_by_dow = get_next_7_uk_dates()
     log(f"Building 7-day UK schedule starting {today_str} ({iso_dates_by_dow})")
 
+    naptan_stops = download_naptan_stops()
+    naptan_indexed_count = len(naptan_stops)
+
     zip_path = Path("bods_gtfs.zip")
     t_bods_dl = time.monotonic()
     log(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.4"})
+    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.5"})
     with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
         while True:
             chunk = resp.read(1024 * 1024)
@@ -2359,7 +2420,9 @@ def main():
                 for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
                     agencies[row["agency_id"]] = (row.get("agency_name") or "UK Bus").strip()
 
-        # 2. Stops (compact tuple list + integer index)
+        # 2. Stops (enriched with authoritative DfT NaPTAN WGS84 coordinates & indicators)
+        bods_naptan_matched = 0
+        bods_coords_corrected = 0
         with zf.open("stops.txt") as f:
             reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"))
             header = next(reader, [])
@@ -2371,30 +2434,61 @@ def main():
             i_plat = col_map.get("platform_code", -1)
             i_code = col_map.get("stop_code", -1)
 
-            if i_sid >= 0 and i_lat >= 0 and i_lng >= 0:
-                max_req = max(i_sid, i_lat, i_lng)
+            if i_sid >= 0:
                 for row in reader:
                     rlen = len(row)
-                    if rlen <= max_req:
-                        continue
-                    try:
-                        lat = round(float(row[i_lat]), 5)
-                        lng = round(float(row[i_lng]), 5)
-                    except Exception:
+                    if rlen <= i_sid:
                         continue
                     sid = row[i_sid].strip()
                     if not sid:
                         continue
-                    name = row[i_name].strip() if (i_name >= 0 and rlen > i_name) else sid
-                    ind = ""
-                    if i_plat >= 0 and rlen > i_plat and row[i_plat].strip():
-                        ind = row[i_plat].strip()
-                    elif i_code >= 0 and rlen > i_code and row[i_code].strip():
-                        ind = row[i_code].strip()
+
+                    gtfs_lat = gtfs_lng = None
+                    if i_lat >= 0 and i_lng >= 0 and rlen > max(i_lat, i_lng):
+                        try:
+                            gtfs_lat = round(float(row[i_lat]), 6)
+                            gtfs_lng = round(float(row[i_lng]), 6)
+                        except Exception:
+                            gtfs_lat = gtfs_lng = None
+
+                    name = row[i_name].strip() if (i_name >= 0 and rlen > i_name) else ""
+                    platform_code = row[i_plat].strip() if (i_plat >= 0 and rlen > i_plat) else ""
+                    stop_code = row[i_code].strip() if (i_code >= 0 and rlen > i_code) else ""
+
+                    lat, lng = gtfs_lat, gtfs_lng
+                    indicator = platform_code
+
+                    naptan_record = naptan_stops.get(sid.upper())
+                    if naptan_record is not None:
+                        naptan_name, naptan_indicator, naptan_lat, naptan_lng = naptan_record
+                        bods_naptan_matched += 1
+                        if (
+                            gtfs_lat is not None
+                            and gtfs_lng is not None
+                            and compute_distance_meters(gtfs_lat, gtfs_lng, naptan_lat, naptan_lng) > 5.0
+                        ):
+                            bods_coords_corrected += 1
+                        lat, lng = naptan_lat, naptan_lng
+                        if not name:
+                            name = naptan_name
+                        if not indicator and naptan_indicator:
+                            indicator = naptan_indicator
+
+                    if not indicator:
+                        indicator = stop_code
+
+                    if lat is None or lng is None:
+                        continue
+
                     idx = len(stops_list)
-                    stops_list.append((sid, name, ind[:24], lat, lng))
+                    stops_list.append((sid, name or sid, indicator[:24], lat, lng))
                     stop_id_to_idx[sid] = idx
-        log(f"Loaded {len(stops_list):,} BODS stops")
+        match_pct = (bods_naptan_matched / len(stops_list) * 100.0) if stops_list else 0.0
+        log(
+            f"Loaded {len(stops_list):,} BODS stops "
+            f"(NaPTAN matched {bods_naptan_matched:,} / {match_pct:.1f}%, "
+            f"corrected >5m shift on {bods_coords_corrected:,} stops)"
+        )
 
         # 3. 7-day active service bitmasks from calendar.txt + calendar_dates.txt
         active_services = defaultdict(int)
@@ -2662,7 +2756,10 @@ def main():
         route_summaries,
         prefix_index_records,
         p2p_collector,
+        naptan_stops,
     )
+    del naptan_stops
+    gc.collect()
 
     total_written = bods_written + tnds_written
     total_variants = bods_variants + tnds_variants
@@ -2693,6 +2790,9 @@ def main():
         "variantsCount": total_variants,
         "p2pTiles": p2p_tiles_count,
         "p2pRouteDirs": p2p_dirs_count,
+        "naptanStopsIndexed": naptan_indexed_count,
+        "bodsNaptanMatched": bods_naptan_matched,
+        "bodsCoordsCorrected": bods_coords_corrected,
     }
     with open(OUT_DIR / "meta.json", "w", encoding="utf-8") as f:
         json.dump(meta_out, f, ensure_ascii=False, separators=(",", ":"))
