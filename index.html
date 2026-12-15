@@ -1204,11 +1204,24 @@
         p2p_picker_searching: '搜尋英國地址中...',
         p2p_picker_no_match: '搵唔到相關英國地點，請試輸入 Postcode 或附近市鎮名',
         p2p_view_full_line: '睇全線',
-        p2p_walk_to_stop: '步行 {dist} 前往巴士站',
-        p2p_walk_to_dest: '步行 {dist} 到達目的地',
+        gmaps_stop_btn: 'Google Maps',
+        gmaps_walk_btn: '步行導航',
+        p2p_step_badge: '步驟 {n}',
+        p2p_step_walk_board: '步行前往上車站',
+        p2p_step_take_bus: '乘搭 {num} 號巴士',
+        p2p_step_walk_dest: '步行前往目的地',
+        p2p_walk_duration_dist: '步程約 {m} 分鐘 · 距離 {dist}',
+        p2p_bus_dep_lbl: '巴士開出時間',
+        p2p_bus_dep_in: '約 {t} 後開出',
+        p2p_bus_dep_due: '即將開出',
+        p2p_bus_dep_connect: '轉乘後預計開出',
+        p2p_leg_fare_lbl: '此程車費',
+        p2p_xfer_same_stop: '同站轉乘（無需步行）',
+        p2p_walk_to_stop: '前往 {stop}',
+        p2p_walk_to_dest: '到達 {dest}',
         p2p_xfer_at_title: '轉乘車站：{hub}',
-        p2p_xfer_walk_desc: '步行 {dist}（約 {m} 分鐘）前往下一程車站',
-        p2p_xfer_wait_desc: '預計候車約 {m} 分鐘（下班約 {t}）',
+        p2p_xfer_walk_desc: '步程約 {m} 分鐘（距離 {dist}）前往下一程車站',
+        p2p_xfer_wait_desc: '預計於轉車站候車約 {m} 分鐘（下一程約 {t} 開出）',
         p2p_stops_ride: '途經 {n} 個站 · 車程約 {m} 分鐘',
         p2p_show_stops: '展開車站',
         p2p_hide_stops: '收起車站',
@@ -1482,11 +1495,24 @@
         p2p_picker_searching: 'Searching UK places...',
         p2p_picker_no_match: 'No matching UK places found. Try a postcode or town name.',
         p2p_view_full_line: 'View Line',
-        p2p_walk_to_stop: 'Walk {dist} to bus stop',
-        p2p_walk_to_dest: 'Walk {dist} to destination',
+        gmaps_stop_btn: 'Google Maps',
+        gmaps_walk_btn: 'Walk Nav',
+        p2p_step_badge: 'Step {n}',
+        p2p_step_walk_board: 'Walk to Bus Stop',
+        p2p_step_take_bus: 'Take Bus {num}',
+        p2p_step_walk_dest: 'Walk to Destination',
+        p2p_walk_duration_dist: '~{m} min walk · {dist}',
+        p2p_bus_dep_lbl: 'Bus Departure',
+        p2p_bus_dep_in: 'Departs in ~{t}',
+        p2p_bus_dep_due: 'Departing now',
+        p2p_bus_dep_connect: 'Est. connecting bus',
+        p2p_leg_fare_lbl: 'Leg Fare',
+        p2p_xfer_same_stop: 'Same-stop transfer (no walking needed)',
+        p2p_walk_to_stop: 'Head to {stop}',
+        p2p_walk_to_dest: 'Arrive at {dest}',
         p2p_xfer_at_title: 'Transfer at {hub}',
-        p2p_xfer_walk_desc: 'Walk {dist} (~{m} min) to next stop',
-        p2p_xfer_wait_desc: 'Est. wait ~{m} min (next ~{t})',
+        p2p_xfer_walk_desc: '~{m} min walk ({dist}) to next bus stop',
+        p2p_xfer_wait_desc: 'Est. wait ~{m} min (next bus ~{t})',
         p2p_stops_ride: '{n} stops · ~{m} min ride',
         p2p_show_stops: 'Show stops',
         p2p_hide_stops: 'Hide stops',
@@ -2446,6 +2472,45 @@
     function formatAgeText(ageSec) {
       if (ageSec < 60) return `${Math.max(1, Math.round(ageSec))} ${t('bus_updated_sec')}`;
       return `${Math.max(1, Math.round(ageSec / 60))} ${t('bus_updated_min')}`;
+    }
+
+    function buildGoogleMapsPlaceUrl(lat, lng) {
+      return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+    }
+
+    function buildGoogleMapsWalkUrl(lat, lng) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}&travelmode=walking`;
+    }
+
+    function renderGoogleMapsStopButtonHtml(lat, lng, compact = false, useWalkDirections = false) {
+      if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return '';
+      }
+      const mapsUrl = useWalkDirections ? buildGoogleMapsWalkUrl(lat, lng) : buildGoogleMapsPlaceUrl(lat, lng);
+      const pinSvg = `<svg class="${compact ? 'w-4 h-4' : 'w-3.5 h-3.5'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"/>
+      </svg>`;
+
+      if (compact) {
+        return `
+          <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer"
+             onclick="event.stopPropagation()"
+             title="${escapeHtml(t('gmaps_stop_btn'))}"
+             aria-label="${escapeHtml(t('gmaps_stop_btn'))}"
+             class="w-7 h-7 rounded-full theme-muted-btn border flex items-center justify-center accent-text shrink-0 active:scale-90 transition">
+            ${pinSvg}
+          </a>`;
+      }
+
+      const btnLabel = t(useWalkDirections ? 'gmaps_walk_btn' : 'gmaps_stop_btn');
+      return `
+        <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer"
+           onclick="event.stopPropagation()"
+           class="inline-flex items-center gap-1 px-2 py-1 rounded-lg theme-muted-btn border text-[10px] font-bold accent-text shrink-0 active:scale-95 transition whitespace-nowrap">
+          ${pinSvg}
+          <span>${escapeHtml(btnLabel)}</span>
+        </a>`;
     }
 
     function getRouteById(routeId) {
@@ -5978,11 +6043,14 @@
               </div>
               ${rightExtraHtml}
               ${state.pickingDestination ? '' : `
-                <button type="button" onclick="toggleSaveStop('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
-                        class="w-8 h-8 rounded-full flex items-center justify-center text-lg shrink-0 active:scale-90 transition ${saved ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}"
-                        aria-label="Save stop">
-                  ${saved ? '★' : '☆'}
-                </button>`}
+                <div class="flex items-center gap-1 shrink-0">
+                  ${renderGoogleMapsStopButtonHtml(stop.lat, stop.lng, true, false)}
+                  <button type="button" onclick="toggleSaveStop('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
+                          class="w-8 h-8 rounded-full flex items-center justify-center text-lg shrink-0 active:scale-90 transition ${saved ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}"
+                          aria-label="Save stop">
+                    ${saved ? '★' : '☆'}
+                  </button>
+                </div>`}
             </div>
             ${expandedHtml}
           </div>`;
@@ -7835,90 +7903,170 @@
           </div>`;
       }
 
-      const renderLeg = (lg, idx) => {
+      const renderLeg = (lg, idx, stepNumber) => {
         const isOpen = !!state.p2p.expandedLegs[idx];
         const stopsCnt = Math.max(1, (lg.stopsSlice ? lg.stopsSlice.length : 2) - 1);
         const bInd = formatStopIndicator(lg.boardStop.indicator);
         const aInd = formatStopIndicator(lg.alightStop.indicator);
+        const depCountdownText = idx === 0
+          ? (lg.depMins <= 1
+              ? t('p2p_bus_dep_due')
+              : t('p2p_bus_dep_in').replace('{t}', formatCountdownText(lg.depMins)))
+          : t('p2p_bus_dep_connect');
+        const depBoxTheme = lg.isLive
+          ? 'bg-emerald-500/10 border-emerald-500/35'
+          : 'theme-muted';
+        const depTimeColor = lg.isLive
+          ? 'text-emerald-600 dark:text-emerald-400'
+          : 'text-slate-900 dark:text-white';
+        const isFreeLeg = String(lg.fareText).includes('£0.00');
+
         return `
-          <div class="theme-card rounded-2xl border p-3.5 shadow-sm space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <span class="shrink-0 min-w-[48px] h-9 px-2 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm"
-                      style="background:${escapeHtml(lg.bg)};color:${escapeHtml(lg.fg)};">${escapeHtml(lg.number)}</span>
-                <div class="min-w-0">
-                  <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t('towards'))} ${escapeHtml(lg.headsign)}</div>
-                  <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(lg.operator)}</div>
-                </div>
+          <div class="theme-card rounded-2xl border p-3.5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2 pb-2 border-b theme-border">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="px-2 py-0.5 rounded-md accent-bg text-[10px] font-extrabold shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber))}</span>
+                <span class="text-xs font-extrabold accent-text truncate">🚌 ${escapeHtml(t('p2p_step_take_bus').replace('{num}', lg.number))}</span>
               </div>
               <button type="button" onclick="openRoute('${escapeHtml(lg.routeId)}', ${lg.dirIdx}, '${escapeHtml(lg.boardStop.id)}', true)"
-                      class="theme-muted-btn shrink-0 px-2.5 py-1.5 rounded-xl border text-[10px] font-bold accent-text active:scale-95 transition">
+                      class="theme-muted-btn shrink-0 px-2.5 py-1 rounded-xl border text-[10px] font-bold accent-text active:scale-95 transition">
                 ${escapeHtml(t('p2p_view_full_line'))} ›
               </button>
             </div>
 
-            <div class="theme-muted rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-              <div class="flex items-center gap-1.5 min-w-0">
-                ${lg.isLive
-                  ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${escapeHtml(t('live_gps_badge'))}</span>`
-                  : `<span class="px-1.5 py-0.5 rounded theme-card border text-slate-500 dark:text-slate-300 text-[10px] font-bold shrink-0">${escapeHtml(t('sched_badge'))}</span>`}
-                <span class="font-extrabold text-slate-900 dark:text-white tabular-nums">${escapeHtml(lg.depTime)}</span>
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="shrink-0 min-w-[52px] h-10 px-2.5 rounded-xl flex items-center justify-center font-extrabold text-base shadow-sm"
+                    style="background:${escapeHtml(lg.bg)};color:${escapeHtml(lg.fg)};">${escapeHtml(lg.number)}</span>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t('towards'))} ${escapeHtml(lg.headsign)}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml(lg.operator)}</div>
               </div>
-              <span class="font-extrabold tabular-nums shrink-0 ${String(lg.fareText).includes('£0.00') ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200'}">${escapeHtml(lg.fareText)}</span>
             </div>
 
-            <div class="space-y-1.5 text-xs">
-              <div class="flex items-start gap-2">
-                <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0 mt-0.5">${escapeHtml(t('journey_board_tag'))}</span>
-                <div class="min-w-0">
-                  <div class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(lg.boardStop.name)}</div>
-                  ${bInd ? `<div class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(bInd)}</div>` : ''}
+            <div class="${depBoxTheme} rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400">${escapeHtml(t('p2p_bus_dep_lbl'))}</span>
+                  ${lg.isLive
+                    ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0"><span class="live-dot w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${escapeHtml(t('live_gps_badge'))}</span>`
+                    : `<span class="px-1.5 py-0.5 rounded theme-card border text-slate-500 dark:text-slate-300 text-[10px] font-bold shrink-0">${escapeHtml(t('sched_badge'))}</span>`}
+                </div>
+                <div class="flex items-baseline gap-2 mt-1 flex-wrap">
+                  <span class="text-2xl font-extrabold tracking-tight tabular-nums leading-none ${depTimeColor}">${escapeHtml(lg.depTime)}</span>
+                  <span class="text-xs font-bold tabular-nums ${lg.isLive ? 'text-emerald-600 dark:text-emerald-400' : 'accent-text'}">${escapeHtml(depCountdownText)}</span>
                 </div>
               </div>
-              <div class="pl-2">
+              <div class="text-right shrink-0">
+                <div class="text-[10px] font-semibold text-slate-400 dark:text-slate-500">${escapeHtml(t('p2p_leg_fare_lbl'))}</div>
+                <div class="text-xs font-extrabold tabular-nums mt-0.5 ${isFreeLeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200'}">${escapeHtml(lg.fareText)}</div>
+              </div>
+            </div>
+
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-start gap-2 min-w-0 flex-1">
+                  <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold shrink-0 mt-0.5">${escapeHtml(t('journey_board_tag'))}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(lg.boardStop.name)}</div>
+                    ${bInd ? `<div class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(bInd)}</div>` : ''}
+                  </div>
+                </div>
+                ${renderGoogleMapsStopButtonHtml(lg.boardStop.lat, lg.boardStop.lng, false, false)}
+              </div>
+
+              <div class="pl-2 border-l-2 border-dashed theme-border ml-3 py-0.5">
                 <button type="button" onclick="toggleP2pLegStops(${idx})" class="text-[11px] font-bold accent-text flex items-center gap-1 py-0.5">
                   <span>${isOpen ? '▾' : '▸'}</span>
                   <span>${escapeHtml(t('p2p_stops_ride').replace('{n}', stopsCnt).replace('{m}', lg.rideMins))} (${escapeHtml(t(isOpen ? 'p2p_hide_stops' : 'p2p_show_stops'))})</span>
                 </button>
                 ${isOpen && lg.stopsSlice && lg.stopsSlice.length > 2 ? `
-                  <div class="mt-1.5 ml-2 pl-3 border-l-2 accent-border space-y-1">
+                  <div class="mt-1.5 ml-1 pl-2.5 border-l-2 accent-border space-y-1">
                     ${lg.stopsSlice.slice(1, -1).map(st => `<div class="text-[11px] text-slate-600 dark:text-slate-300">${escapeHtml(st.name)}</div>`).join('')}
                   </div>` : ''}
               </div>
-              <div class="flex items-start gap-2">
-                <span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px] font-extrabold shrink-0 mt-0.5">${escapeHtml(t('journey_alight_tag'))}</span>
-                <div class="min-w-0">
-                  <div class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(lg.alightStop.name)}</div>
-                  ${aInd ? `<div class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(aInd)}</div>` : ''}
+
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-start gap-2 min-w-0 flex-1">
+                  <span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px] font-extrabold shrink-0 mt-0.5">${escapeHtml(t('journey_alight_tag'))}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(lg.alightStop.name)}</div>
+                    ${aInd ? `<div class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(aInd)}</div>` : ''}
+                  </div>
                 </div>
+                ${renderGoogleMapsStopButtonHtml(lg.alightStop.lat, lg.alightStop.lng, false, false)}
               </div>
             </div>
           </div>`;
       };
 
-      const walkRow = (txt, mins) => `
-        <div class="flex items-center justify-between px-3 py-2 rounded-xl theme-muted border text-[11px]">
-          <span class="font-semibold text-slate-600 dark:text-slate-300">🚶 ${escapeHtml(txt)}</span>
-          <span class="font-bold text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(t('p2p_approx_min').replace('{m}', mins))}</span>
+      const renderWalkStepCard = (stepNumber, titleText, targetText, distM, mins, targetPoint, iconEmoji = '🚶') => `
+        <div class="rounded-2xl theme-muted border border-dashed px-3.5 py-2.5 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="px-2 py-0.5 rounded-md theme-card border text-[10px] font-extrabold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber))}</span>
+              <span class="text-xs font-extrabold text-slate-700 dark:text-slate-200 truncate">${iconEmoji} ${escapeHtml(titleText)}</span>
+            </div>
+            ${targetPoint ? renderGoogleMapsStopButtonHtml(targetPoint.lat, targetPoint.lng, false, true) : ''}
+          </div>
+          <div class="flex items-center justify-between gap-2 text-[11px] flex-wrap pl-0.5">
+            <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(targetText)}</span>
+            <span class="text-slate-500 dark:text-slate-400 font-semibold tabular-nums shrink-0">${escapeHtml(t('p2p_walk_duration_dist').replace('{m}', mins).replace('{dist}', distM + 'm'))}</span>
+          </div>
         </div>`;
 
-      let stepsHtml = walkRow(t('p2p_walk_to_stop').replace('{dist}', opt.walkStart.distM + 'm'), opt.walkStart.mins);
+      const firstLeg = legs[0];
+      const destPlace = state.p2p.dest;
+      let stepNumber = 1;
+      let stepsHtml = renderWalkStepCard(
+        stepNumber++,
+        t('p2p_step_walk_board'),
+        t('p2p_walk_to_stop').replace('{stop}', firstLeg ? firstLeg.boardStop.name : ''),
+        opt.walkStart.distM,
+        opt.walkStart.mins,
+        firstLeg ? firstLeg.boardStop : null,
+        '🚶'
+      );
+
       legs.forEach((lg, idx) => {
-        stepsHtml += renderLeg(lg, idx);
+        stepsHtml += renderLeg(lg, idx, stepNumber++);
         const xf = xfers[idx];
         if (xf && idx < legs.length - 1) {
+          const nextLg = legs[idx + 1];
           const xTitle = legs.length > 2
             ? t('p2p_xfer_step_title').replace('{idx}', idx + 1).replace('{hub}', xf.hub)
             : t('p2p_xfer_at_title').replace('{hub}', xf.hub);
+          const isSameStopTransfer = (xf.walkM || 0) < 20;
+          const walkLineHtml = isSameStopTransfer
+            ? `<div class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">✅ ${escapeHtml(t('p2p_xfer_same_stop'))}</div>`
+            : `<div class="text-[11px] text-slate-700 dark:text-slate-200">🚶 ${escapeHtml(t('p2p_xfer_walk_desc').replace('{dist}', xf.walkM + 'm').replace('{m}', xf.walkMins))}</div>`;
+          const xferMapBtn = (!isSameStopTransfer && nextLg && nextLg.boardStop)
+            ? renderGoogleMapsStopButtonHtml(nextLg.boardStop.lat, nextLg.boardStop.lng, false, true)
+            : '';
+
           stepsHtml += `
-            <div class="accent-soft-bg accent-border border rounded-2xl p-3 space-y-1 text-xs">
-              <div class="font-extrabold accent-text">⇄ ${escapeHtml(xTitle)}</div>
-              <div class="text-[11px] text-slate-700 dark:text-slate-200">🚶 ${escapeHtml(t('p2p_xfer_walk_desc').replace('{dist}', xf.walkM + 'm').replace('{m}', xf.walkMins))}</div>
+            <div class="accent-soft-bg accent-border border rounded-2xl p-3 space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2 py-0.5 rounded-md accent-bg text-[10px] font-extrabold shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber++))}</span>
+                  <span class="font-extrabold accent-text truncate">⇄ ${escapeHtml(xTitle)}</span>
+                </div>
+                ${xferMapBtn}
+              </div>
+              ${walkLineHtml}
               <div class="text-[11px] text-slate-600 dark:text-slate-300">⏱️ ${escapeHtml(t('p2p_xfer_wait_desc').replace('{m}', xf.waitMins).replace('{t}', xf.nextDepTime))}</div>
             </div>`;
         }
       });
-      stepsHtml += walkRow(t('p2p_walk_to_dest').replace('{dist}', opt.walkEnd.distM + 'm'), opt.walkEnd.mins);
+
+      stepsHtml += renderWalkStepCard(
+        stepNumber++,
+        t('p2p_step_walk_dest'),
+        t('p2p_walk_to_dest').replace('{dest}', destPlace ? destPlace.name : ''),
+        opt.walkEnd.distM,
+        opt.walkEnd.mins,
+        destPlace,
+        '🏁'
+      );
 
       return `
         <div class="flex-1 flex flex-col min-h-0">
