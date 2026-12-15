@@ -1235,8 +1235,6 @@
         p2p_not_set_short: '去設定',
         p2p_dd_type_hint: '直接輸入英國 Postcode 或地標，即時顯示搜尋結果',
         p2p_dd_setup_places: '⚙️ 前往設定頁設定「家」或「公司」地址',
-        p2p_dd_hide_kb: '⌄ 收起鍵盤睇更多結果',
-        p2p_dd_scroll_hint: '向上碌自動收起鍵盤',
         p2p_tap_timeline: '拍卡時間線（同一張 Contactless 卡）：',
         p2p_tap_first_hopper: '首程拍卡開啟 60 分鐘 Hopper',
         p2p_tap_free_hopper: '{m} 分鐘內轉車 · Hopper 免費！',
@@ -1515,8 +1513,6 @@
         p2p_not_set_short: 'Set up',
         p2p_dd_type_hint: 'Type a UK postcode or place name for instant dropdown results',
         p2p_dd_setup_places: '⚙️ Go to Settings to set up Home / Work addresses',
-        p2p_dd_hide_kb: '⌄ Hide keyboard to view more',
-        p2p_dd_scroll_hint: 'Scroll list to dismiss keyboard',
         p2p_tap_timeline: 'Contactless Tap Timeline (Same Card):',
         p2p_tap_first_hopper: '1st tap opens 60-min Hopper window',
         p2p_tap_free_hopper: '{m} min elapsed — Free Hopper transfer!',
@@ -2218,7 +2214,6 @@
         activeInputField: null,
         dropdownResults: [],
         dropdownLoading: false,
-        keyboardVisible: false,
         editingSettingSlot: null,
         settingSearchQuery: '',
         settingSearchResults: [],
@@ -6180,9 +6175,8 @@
         requestAnimationFrame(syncP2pDropdownGeometry);
         return;
       }
-      const kbOpen = isP2pSoftKeyboardOpen();
       box.innerHTML = `
-        <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border" onscroll="onP2pDropdownScroll(this)">
+        <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border">
           ${state.p2p.settingSearchResults.map((r, i) => `
             <button type="button" onmousedown="event.preventDefault()" onclick="pickP2pSettingResult('${slot}', ${i})"
                     class="w-full text-left px-3 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-between gap-2">
@@ -6192,13 +6186,6 @@
               </div>
               ${r.postcode ? `<span class="px-1.5 py-0.5 rounded theme-muted border text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(r.postcode)}</span>` : ''}
             </button>`).join('')}
-        </div>
-        <div class="js-p2p-kb-footer ${kbOpen ? '' : 'hidden '}shrink-0 border-t theme-border theme-muted px-3 py-1.5 flex items-center justify-between gap-2">
-          <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(t('p2p_dd_scroll_hint'))}</span>
-          <button type="button" onmousedown="event.preventDefault()" onclick="dismissP2pKeyboardKeepDropdown()"
-                  class="shrink-0 px-2.5 py-1 rounded-lg theme-card border text-[11px] font-extrabold accent-text active:scale-95 transition">
-            ${escapeHtml(t('p2p_dd_hide_kb'))}
-          </button>
         </div>`;
       requestAnimationFrame(syncP2pDropdownGeometry);
     }
@@ -7334,35 +7321,14 @@
     let p2pInlineTimer = null;
 
     /**
-     * Keyboard-Safe Dropdown Geometry & Scroll-to-Dismiss Engine (visualViewport)
+     * Keyboard-Safe Dropdown Geometry Engine (visualViewport)
      * Keeps Plan & Settings falling dropdowns strictly above iOS / Android native soft keyboards.
      */
-    function isP2pSoftKeyboardOpen() {
-      if (window.visualViewport && (window.innerHeight - window.visualViewport.height) > 110) {
-        return true;
-      }
-      const ae = document.activeElement;
-      return !!(ae && (
-        ae.id === 'p2p-inp-origin' ||
-        ae.id === 'p2p-inp-dest' ||
-        ae.id === 'p2p-setting-inp-home' ||
-        ae.id === 'p2p-setting-inp-work'
-      ));
-    }
-
     function getP2pViewportBottomY() {
       if (window.visualViewport) {
         return window.visualViewport.offsetTop + window.visualViewport.height;
       }
       return window.innerHeight;
-    }
-
-    function updateP2pKbFooterVisibility() {
-      const kbOpen = isP2pSoftKeyboardOpen();
-      state.p2p.keyboardVisible = kbOpen;
-      document.querySelectorAll('.js-p2p-kb-footer').forEach(el => {
-        el.classList.toggle('hidden', !kbOpen);
-      });
     }
 
     function syncP2pDropdownGeometry() {
@@ -7383,23 +7349,6 @@
           const avail = Math.floor(bottomY - rect.top - 12);
           sdd.style.maxHeight = `${Math.max(120, Math.min(300, avail))}px`;
         }
-      }
-      updateP2pKbFooterVisibility();
-    }
-
-    function dismissP2pKeyboardKeepDropdown() {
-      const ae = document.activeElement;
-      if (ae && ae.tagName === 'INPUT' && typeof ae.blur === 'function') {
-        ae.blur();
-      }
-      state.p2p.keyboardVisible = false;
-      requestAnimationFrame(syncP2pDropdownGeometry);
-      setTimeout(syncP2pDropdownGeometry, 220);
-    }
-
-    function onP2pDropdownScroll(scrollEl) {
-      if (scrollEl && scrollEl.scrollTop > 12 && isP2pSoftKeyboardOpen()) {
-        dismissP2pKeyboardKeepDropdown();
       }
     }
 
@@ -7577,9 +7526,8 @@
           requestAnimationFrame(syncP2pDropdownGeometry);
           return;
         }
-        const kbOpen = isP2pSoftKeyboardOpen();
         dd.innerHTML = `
-          <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border" onscroll="onP2pDropdownScroll(this)">
+          <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border">
             ${state.p2p.dropdownResults.map((r, i) => `
               <button type="button" onmousedown="event.preventDefault()" onclick="pickP2pInlineResult(${i})"
                       class="w-full text-left px-3.5 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 transition flex items-center justify-between gap-2">
@@ -7589,13 +7537,6 @@
                 </div>
                 ${r.postcode ? `<span class="px-1.5 py-0.5 rounded-md theme-muted border text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(r.postcode)}</span>` : ''}
               </button>`).join('')}
-          </div>
-          <div class="js-p2p-kb-footer ${kbOpen ? '' : 'hidden '}shrink-0 border-t theme-border theme-muted px-3 py-1.5 flex items-center justify-between gap-2">
-            <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(t('p2p_dd_scroll_hint'))}</span>
-            <button type="button" onmousedown="event.preventDefault()" onclick="dismissP2pKeyboardKeepDropdown()"
-                    class="shrink-0 px-2.5 py-1 rounded-lg theme-card border text-[11px] font-extrabold accent-text active:scale-95 transition">
-              ${escapeHtml(t('p2p_dd_hide_kb'))}
-            </button>
           </div>`;
         requestAnimationFrame(syncP2pDropdownGeometry);
         return;
