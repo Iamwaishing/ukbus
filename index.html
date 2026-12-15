@@ -2299,49 +2299,69 @@
      * - Hide meaningless UK NaPTAN SMS / ATCO codes (e.g. "MANPAGAM", "MANJWGAP", "1800SB0451")
      * - Explicitly annotate Platform/Stand, Stop position, Direction, Relative Location, Terminus, or Info
      */
-    function formatStopIndicator(rawInd) {
-      const s = String(rawInd || '').trim();
-      if (!s) return '';
+    function formatStopIndicator(rawIndicator) {
+      const normalizedText = String(rawIndicator || '').trim();
+      if (!normalizedText) return '';
 
       const isZh = state.prefs.lang === 'zh-HK';
 
-      if (/^(月台|站位|方向：|位置：|備註：|總站|落客站|上客站)/.test(s)) {
-        return s;
+      if (/^(月台|站位|方向：|位置：|備註：|總站|落客站|上客站)/.test(normalizedText)) {
+        return normalizedText;
       }
 
-      // 1. Hide meaningless NaPTAN / ATCO codes without spaces
-      if (!/\s/.test(s)) {
-        const knownSingle = /^(northbound|southbound|eastbound|westbound|inbound|outbound|terminus|arrival|departure|clockwise|anticlockwise|outside|opposite|adjacent|entrance|interchange|[nswe]{1,2}-?bound)$/i;
-        if (!knownSingle.test(s)) {
-          if (/^[A-Za-z]{5,}$/.test(s)) return '';
-          if (/^\d{5,}$/.test(s) || (/^[A-Za-z0-9]{6,}$/.test(s) && /\d/.test(s) && /[A-Za-z]/.test(s))) {
+      const bareLocationKey = normalizedText.toLowerCase().replace(/\.$/, '');
+      const standaloneLocationMap = {
+        opp: { zh: '對面 (opp)', en: 'Opposite (opp)' },
+        opposite: { zh: '對面 (opp)', en: 'Opposite (opp)' },
+        adj: { zh: '旁邊 (adj)', en: 'Adjacent (adj)' },
+        adjacent: { zh: '旁邊 (adj)', en: 'Adjacent (adj)' },
+        'o/s': { zh: '門外 (o/s)', en: 'Outside (o/s)' },
+        os: { zh: '門外 (o/s)', en: 'Outside (o/s)' },
+        outside: { zh: '門外 (o/s)', en: 'Outside (o/s)' },
+        nr: { zh: '附近 (nr)', en: 'Near (nr)' },
+        near: { zh: '附近 (nr)', en: 'Near (nr)' },
+        by: { zh: '側邊 (by)', en: 'By (by)' },
+        at: { zh: '該處 (at)', en: 'At (at)' },
+        before: { zh: '路口前 (before)', en: 'Before (before)' },
+        after: { zh: '路口後 (after)', en: 'After (after)' },
+        cnr: { zh: '街角 (cnr)', en: 'Corner (cnr)' },
+        corner: { zh: '街角 (cnr)', en: 'Corner (cnr)' },
+        behind: { zh: '後方 (behind)', en: 'Behind (behind)' },
+        inside: { zh: '內側 (inside)', en: 'Inside (inside)' }
+      };
+      if (standaloneLocationMap[bareLocationKey]) {
+        const entry = standaloneLocationMap[bareLocationKey];
+        return `${t('ind_location')}${isZh ? entry.zh : entry.en}`;
+      }
+
+      if (!/\s/.test(normalizedText)) {
+        const knownSingleWord = /^(northbound|southbound|eastbound|westbound|inbound|outbound|terminus|arrival|departure|clockwise|anticlockwise|outside|opposite|adjacent|entrance|interchange|before|after|corner|behind|inside|[nswe]{1,2}-?bound)$/i;
+        if (!knownSingleWord.test(normalizedText)) {
+          if (/^[A-Za-z]{5,}$/.test(normalizedText)) return '';
+          if (/^\d{5,}$/.test(normalizedText) || (/^[A-Za-z0-9]{6,}$/.test(normalizedText) && /\d/.test(normalizedText) && /[A-Za-z]/.test(normalizedText))) {
             return '';
           }
         }
       }
 
-      // 2. Explicit Stand / Platform / Bay
-      const standMatch = s.match(/^(?:stand|platform|plat|bay|stance)\s+([A-Za-z0-9]+)$/i);
+      const standMatch = normalizedText.match(/^(?:stand|platform|plat|bay|stance)\s+([A-Za-z0-9]+)$/i);
       if (standMatch) {
         const code = standMatch[1].toUpperCase();
         return isZh ? `${t('ind_platform')} ${code}` : `Stand ${code}`;
       }
 
-      // 3. Explicit Stop position
-      const stopPosMatch = s.match(/^stop\s+([A-Za-z0-9]+)$/i);
+      const stopPosMatch = normalizedText.match(/^stop\s+([A-Za-z0-9]+)$/i);
       if (stopPosMatch) {
         const code = stopPosMatch[1].toUpperCase();
         return isZh ? `${t('ind_stop_pos')} ${code}` : `Stop ${code}`;
       }
 
-      // 4. Bare short stand/platform code
-      if (/^([A-Za-z]{1,2}|\d{1,3}[A-Za-z]?|[A-Za-z]\d{1,2})$/.test(s)) {
-        const code = s.toUpperCase();
+      if (/^([A-Za-z]{1,2}|\d{1,3}[A-Za-z]?|[A-Za-z]\d{1,2})$/.test(normalizedText)) {
+        const code = normalizedText.toUpperCase();
         return `${t('ind_platform')} ${code}`;
       }
 
-      // 5. Compass & travel directions
-      const dirMap = {
+      const directionMap = {
         northbound: { zh: '往北', en: 'Northbound' },
         'n-bound': { zh: '往北', en: 'Northbound' },
         nbound: { zh: '往北', en: 'Northbound' },
@@ -2363,46 +2383,63 @@
         clockwise: { zh: '順時針', en: 'Clockwise' },
         anticlockwise: { zh: '逆時針', en: 'Anticlockwise' }
       };
-      const dirKey = s.toLowerCase();
-      if (dirMap[dirKey]) {
-        return `${t('ind_direction')}${isZh ? dirMap[dirKey].zh : dirMap[dirKey].en}`;
+      const directionKey = normalizedText.toLowerCase();
+      if (directionMap[directionKey]) {
+        return `${t('ind_direction')}${isZh ? directionMap[directionKey].zh : directionMap[directionKey].en}`;
       }
 
-      // 6. Special stop roles
-      if (/^terminus$/i.test(s)) return t('ind_terminus');
-      if (/^arrival$/i.test(s)) return t('ind_arrival');
-      if (/^departure$/i.test(s)) return t('ind_departure');
-      if (/^entrance$/i.test(s)) return `${t('ind_location')}${t('ind_entrance')}`;
+      if (/^terminus$/i.test(normalizedText)) return t('ind_terminus');
+      if (/^arrival$/i.test(normalizedText)) return t('ind_arrival');
+      if (/^departure$/i.test(normalizedText)) return t('ind_departure');
+      if (/^entrance$/i.test(normalizedText)) return `${t('ind_location')}${t('ind_entrance')}`;
 
-      // 7. Relative location indicators
-      const oppMatch = s.match(/^(?:opp\.?|opposite)\s+(.+)$/i);
+      const oppMatch = normalizedText.match(/^(?:opp\.?|opposite)\s+(.+)$/i);
       if (oppMatch) {
         const place = oppMatch[1].trim();
-        return isZh ? `${t('ind_location')}${place} 對面` : `${t('ind_location')}Opposite ${place}`;
+        return isZh ? `${t('ind_location')}${place} 對面 (opp)` : `${t('ind_location')}Opposite ${place}`;
       }
-      const nearMatch = s.match(/^(?:adj\.?|adjacent|nr\.?|near|by|at)\s+(.+)$/i);
+      const adjMatch = normalizedText.match(/^(?:adj\.?|adjacent)\s+(.+)$/i);
+      if (adjMatch) {
+        const place = adjMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 旁邊 (adj)` : `${t('ind_location')}Adjacent ${place}`;
+      }
+      const nearMatch = normalizedText.match(/^(?:nr\.?|near)\s+(.+)$/i);
       if (nearMatch) {
         const place = nearMatch[1].trim();
-        return isZh ? `${t('ind_location')}近 ${place}` : `${t('ind_location')}Near ${place}`;
+        return isZh ? `${t('ind_location')}近 ${place} (nr)` : `${t('ind_location')}Near ${place}`;
       }
-      const osMatch = s.match(/^(?:o\/s|outside)\s+(.+)$/i);
+      const byMatch = normalizedText.match(/^by\s+(.+)$/i);
+      if (byMatch) {
+        const place = byMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 側邊 (by)` : `${t('ind_location')}By ${place}`;
+      }
+      const atMatch = normalizedText.match(/^at\s+(.+)$/i);
+      if (atMatch) {
+        const place = atMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} (at)` : `${t('ind_location')}At ${place}`;
+      }
+      const osMatch = normalizedText.match(/^(?:o\/s|outside)\s+(.+)$/i);
       if (osMatch) {
         const place = osMatch[1].trim();
-        return isZh ? `${t('ind_location')}${place} 門外` : `${t('ind_location')}Outside ${place}`;
+        return isZh ? `${t('ind_location')}${place} 門外 (o/s)` : `${t('ind_location')}Outside ${place}`;
       }
-      const afterMatch = s.match(/^after\s+(.+)$/i);
+      const cnrMatch = normalizedText.match(/^(?:cnr\.?|corner)\s+(.+)$/i);
+      if (cnrMatch) {
+        const place = cnrMatch[1].trim();
+        return isZh ? `${t('ind_location')}${place} 街角 (cnr)` : `${t('ind_location')}Corner ${place}`;
+      }
+      const afterMatch = normalizedText.match(/^after\s+(.+)$/i);
       if (afterMatch) {
         const place = afterMatch[1].trim();
-        return isZh ? `${t('ind_location')}${place} 之後` : `${t('ind_location')}After ${place}`;
+        return isZh ? `${t('ind_location')}${place} 之後 (after)` : `${t('ind_location')}After ${place}`;
       }
-      const beforeMatch = s.match(/^before\s+(.+)$/i);
+      const beforeMatch = normalizedText.match(/^before\s+(.+)$/i);
       if (beforeMatch) {
         const place = beforeMatch[1].trim();
-        return isZh ? `${t('ind_location')}${place} 之前` : `${t('ind_location')}Before ${place}`;
+        return isZh ? `${t('ind_location')}${place} 之前 (before)` : `${t('ind_location')}Before ${place}`;
       }
 
-      // 8. Any other human-readable note
-      return `${t('ind_info')}${s}`;
+      return `${t('ind_info')}${normalizedText}`;
     }
 
     function haversineKm(lat1, lng1, lat2, lng2) {
