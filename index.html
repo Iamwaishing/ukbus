@@ -1076,6 +1076,10 @@
         last_bus_departed: '尾班車已過',
         no_service_now: '暫無班次',
         no_service_today: '今日暫無班次',
+        no_service_7days: '未來 7 日暫無班次（特別線／假期停駛）',
+        variant_off_today: '今日停駛',
+        variant_inactive_7d: '假期/非服務日',
+        tt_jump_active_day: '查看最近服務日：{day}',
         next_first_bus: '頭班車',
         nearby_live_title: '附近實時巴士',
         nearby_live_gps_sub: '只顯示你附近 5km 內實時 GPS 巴士（每條線去／返各顯示最近一班）',
@@ -1240,6 +1244,16 @@
         p2p_xfer_chain: '轉乘：{hubs} · 總步行 {w} 分鐘',
         p2p_xfer_step_title: '第 {idx} 次轉乘：{hub}',
         p2p_no_results_v2: '搵唔到合適嘅直達、1 次或 2 次轉乘巴士方案（可能起終點距離巴士站較遠或該區暫未收錄）。',
+        p2p_no_service_at_time: '你揀嘅時段（{day} {time}）暫無合適巴士班次（可能凌晨收車、已過尾班車或尾班接唔到轉車）。',
+        p2p_try_first_bus_btn: '改查頭班車（{day} {time} 出發）',
+        p2p_time_mode_now: '⚡ 即時出發',
+        p2p_time_mode_depart: '🕒 出發時間',
+        p2p_time_mode_arrive: '🏁 到達時間',
+        p2p_time_uk_hint: '英國時間',
+        p2p_leave_at_short: '{t} 出發',
+        p2p_leave_home_at: '建議 {t} 出門',
+        p2p_sched_first_leg_tag: '{day} · 首程開出',
+        p2p_scheduled_query_badge: '{mode}：{day} {time}',
         p2p_live_tiles_v2: '全英 BODS+TNDS 格仔 · 支援最多 2 次轉乘',
         p2p_demo_tiles_v2: '示範格仔模式 · 支援最多 2 次轉乘',
         p2p_empty_title_v2: '輸入起點同終點即可規劃路線',
@@ -1367,6 +1381,10 @@
         last_bus_departed: 'Last bus departed',
         no_service_now: 'No service',
         no_service_today: 'No service today',
+        no_service_7days: 'No trips in next 7 days (special / holiday)',
+        variant_off_today: 'Off today',
+        variant_inactive_7d: 'Not running',
+        tt_jump_active_day: 'View next service day: {day}',
         next_first_bus: 'First bus',
         nearby_live_title: 'Nearby Live Buses',
         nearby_live_gps_sub: 'Active live GPS buses within 5km (closest bus per direction)',
@@ -1531,6 +1549,16 @@
         p2p_xfer_chain: 'Change at: {hubs} · {w} min walk',
         p2p_xfer_step_title: 'Transfer {idx}: {hub}',
         p2p_no_results_v2: 'No direct, 1-transfer or 2-transfer bus routes found between these points.',
+        p2p_no_service_at_time: 'No buses running for {day} {time} (likely overnight after last bus or no connecting transfer).',
+        p2p_try_first_bus_btn: 'Check first bus ({day} {time})',
+        p2p_time_mode_now: '⚡ Leave Now',
+        p2p_time_mode_depart: '🕒 Depart At',
+        p2p_time_mode_arrive: '🏁 Arrive By',
+        p2p_time_uk_hint: 'UK Time',
+        p2p_leave_at_short: 'Leave {t}',
+        p2p_leave_home_at: 'Leave at {t}',
+        p2p_sched_first_leg_tag: '{day} · 1st bus',
+        p2p_scheduled_query_badge: '{mode}: {day} {time}',
         p2p_live_tiles_v2: 'UK BODS+TNDS Tiles · Up to 2 Transfers',
         p2p_demo_tiles_v2: 'Demo Tiles · Up to 2 Transfers',
         p2p_empty_title_v2: 'Enter origin & destination to plan your bus trip',
@@ -2230,6 +2258,11 @@
         origin: null,
         dest: null,
         sortMode: 'cheapest',
+        timeMode: 'now',
+        dayOffset: 0,
+        targetTime: '',
+        noServiceHint: null,
+        searchSeq: 0,
         loading: false,
         usingDemoTiles: false,
         options: [],
@@ -3453,9 +3486,10 @@
       merged.sort((a, b) => a.mins - b.mins);
 
       const departures = merged.slice(0, 3);
+      const hasZeroTrips7Days = Array.isArray(stop.t) && stop.t.length === 0 && liveList.length === 0;
       const status = departures.length > 0
         ? 'ok'
-        : (hasTodayService ? 'last_bus_departed' : 'no_service_today');
+        : (hasTodayService ? 'last_bus_departed' : (hasZeroTrips7Days ? 'no_service_7days' : 'no_service_today'));
 
       return { departures, status, nextFirstBus };
     }
@@ -3653,11 +3687,27 @@
       // Timetable grid grouped by hour
       let gridHtml = '';
       if (list.length === 0) {
+        let nextActiveDayIdx = -1;
+        for (let step = 1; step < days.length; step++) {
+          const candIdx = (safeOffset + step) % days.length;
+          if (schedulesByDay[candIdx] && schedulesByDay[candIdx].length > 0) {
+            nextActiveDayIdx = candIdx;
+            break;
+          }
+        }
+        const jumpDayBtn = nextActiveDayIdx >= 0
+          ? `<button type="button" onclick="selectTimetableDay(${nextActiveDayIdx})"
+                     class="accent-bg mt-2 px-4 py-2 rounded-xl text-xs font-bold shadow-sm active:scale-95 transition">
+               ${escapeHtml(t('tt_jump_active_day').replace('{day}', `${days[nextActiveDayIdx].wdShort} (${days[nextActiveDayIdx].dateLabel})`))}
+             </button>`
+          : `<p class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 pt-1">${escapeHtml(t('no_service_7days'))}</p>`;
+
         gridHtml = `
           <div class="py-12 text-center space-y-2">
             <div class="text-3xl">🗓️</div>
             <div class="text-sm font-bold text-slate-800 dark:text-slate-200">${escapeHtml(t('tt_no_trips_day'))}</div>
             <p class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(t('tt_no_trips_hint'))}</p>
+            ${jumpDayBtn}
           </div>`;
       } else {
         let nextUpcomingIdx = -1;
@@ -3811,7 +3861,9 @@
     }
 
     function renderNoServiceHtml(result, compact = false) {
-      const label = result.status === 'no_service_today' ? t('no_service_today') : t('last_bus_departed');
+      const label = result.status === 'no_service_7days'
+        ? t('no_service_7days')
+        : (result.status === 'no_service_today' ? t('no_service_today') : t('last_bus_departed'));
       const firstBusHtml = result.nextFirstBus
         ? `<div class="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(t('next_first_bus'))} ${escapeHtml(result.nextFirstBus)}</div>`
         : '';
@@ -5886,17 +5938,42 @@
       const hasAnyVariants = (route.directions || []).some(d => d.isVariant);
       const canFlip = mainIndices.length >= 2 || (!hasAnyVariants && route.directions && route.directions.length > 1);
 
-      // Build subtle special-variant switcher ONLY when this travel direction has special detour variants
+      // Build special-variant switcher — always include variants even on non-operating / holiday days
+      const getDirectionServiceStatus = (targetDir) => {
+        const stops = (targetDir && Array.isArray(targetDir.stops)) ? targetDir.stops : [];
+        const { wd } = getLondonTimeParts(new Date());
+        const todayBit = 1 << jsWdToPyWd(wd);
+        let hasTimetableArray = false;
+        let hasToday = false;
+        let hasAny7d = false;
+        for (const st of stops) {
+          if (!Array.isArray(st.t)) continue;
+          hasTimetableArray = true;
+          for (const entry of st.t) {
+            if (entry[1]) {
+              hasAny7d = true;
+              if ((entry[1] & todayBit) !== 0) {
+                hasToday = true;
+                return { hasToday: true, hasAny7d: true };
+              }
+            }
+          }
+        }
+        if (!hasTimetableArray) return { hasToday: true, hasAny7d: true };
+        return { hasToday, hasAny7d };
+      };
+
       let variantSwitcherHtml = '';
-      if (hasAnyVariants && dir && dir.dirId !== undefined) {
+      if (hasAnyVariants && dir) {
         const sameDirEntries = route.directions
           .map((d, i) => ({ d, i }))
-          .filter(x => x.d.dirId === dir.dirId);
+          .filter(x => (dir.dirId === undefined ? true : x.d.dirId === dir.dirId));
         if (sameDirEntries.length > 1) {
           const mainForDir = sameDirEntries.find(x => !x.d.isVariant) || sameDirEntries[0];
           let specialCounter = 0;
           const pills = sameDirEntries.map(({ d, i }) => {
             const active = i === state.directionIdx;
+            const svcStat = getDirectionServiceStatus(d);
             let label = t('variant_main');
             if (d.isVariant) {
               specialCounter += 1;
@@ -5908,10 +5985,17 @@
                 label = `${t('variant_generic')} ${specialCounter}`;
               }
             }
+            const statusSuffix = !svcStat.hasAny7d
+              ? ` (${t('variant_inactive_7d')})`
+              : (!svcStat.hasToday ? ` (${t('variant_off_today')})` : '');
             return `
               <button type="button" onclick="selectDirectionVariant(${i})"
-                      class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition active:scale-95 ${active ? 'accent-bg border-transparent shadow-sm' : 'theme-muted-btn text-slate-600 dark:text-slate-300'}">
-                ${escapeHtml(label)}
+                      class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition active:scale-95 ${
+                        active
+                          ? 'accent-bg border-transparent shadow-sm'
+                          : (svcStat.hasToday ? 'theme-muted-btn text-slate-600 dark:text-slate-300' : 'theme-muted border-dashed text-slate-500 dark:text-slate-400')
+                      }">
+                ${escapeHtml(label)}${statusSuffix ? `<span class="opacity-75 font-semibold">${escapeHtml(statusSuffix)}</span>` : ''}
               </button>`;
           }).join('');
           variantSwitcherHtml = `
@@ -6649,7 +6733,116 @@
       };
     }
 
-    function computeP2pJourneysFromTiles(tiles, orig, dest, now = new Date()) {
+    function getP2pQueryTimeContext() {
+      const now = new Date();
+      const { minsOfDay: nowMins } = getLondonTimeParts(now);
+      const days = getNext7LondonDays(now);
+      const mode = state.p2p.timeMode || 'now';
+      const safeDayOffset = (mode === 'now')
+        ? 0
+        : Math.max(0, Math.min(days.length - 1, Number(state.p2p.dayOffset) || 0));
+      const dayInfo = days[safeDayOffset] || days[0];
+
+      let minsOfDay = nowMins;
+      if (mode !== 'now') {
+        const parsed = parseTimeInputToMins(state.p2p.targetTime);
+        if (parsed !== null) {
+          minsOfDay = parsed;
+        }
+      }
+
+      return {
+        mode,
+        dayOffset: safeDayOffset,
+        pyWd: dayInfo.pyWd,
+        jsWd: dayInfo.jsWd,
+        dayShort: dayInfo.isToday ? t('tt_today') : dayInfo.wdShort,
+        dayLabel: `${dayInfo.isToday ? t('tt_today') : dayInfo.wdShort} (${dayInfo.dateLabel})`,
+        minsOfDay,
+        timeStr: formatMinsTo24h(minsOfDay),
+        nowDate: now
+      };
+    }
+
+    function parseTimeInputToMins(hhmm) {
+      const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return null;
+      const hh = parseInt(m[1], 10);
+      const mm = parseInt(m[2], 10);
+      if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+      return hh * 60 + mm;
+    }
+
+    function setP2pTimeMode(mode) {
+      if (!['now', 'depart', 'arrive'].includes(mode)) return;
+      state.p2p.timeMode = mode;
+      if (mode === 'now') {
+        state.p2p.dayOffset = 0;
+      } else if (!parseTimeInputToMins(state.p2p.targetTime)) {
+        const { minsOfDay } = getLondonTimeParts(new Date());
+        const defaultMins = mode === 'arrive' ? ((minsOfDay + 60) % 1440) : minsOfDay;
+        state.p2p.targetTime = formatMinsTo24h(defaultMins);
+      }
+      if (state.p2p.origin && state.p2p.dest) {
+        runP2pSearch();
+      } else {
+        renderPanel({ preserveScroll: false });
+      }
+    }
+
+    function setP2pDayOffset(val) {
+      const n = Math.max(0, Math.min(6, parseInt(val, 10) || 0));
+      state.p2p.dayOffset = n;
+      if (state.p2p.origin && state.p2p.dest) {
+        runP2pSearch();
+      } else {
+        renderPanel({ preserveScroll: false });
+      }
+    }
+
+    function setP2pTargetTime(val) {
+      if (!val) return;
+      state.p2p.targetTime = val;
+      if (state.p2p.origin && state.p2p.dest) {
+        runP2pSearch();
+      } else {
+        renderPanel({ preserveScroll: false });
+      }
+    }
+
+    function applyP2pFirstBusHint() {
+      const hint = state.p2p.noServiceHint;
+      if (!hint) return;
+      state.p2p.timeMode = 'depart';
+      state.p2p.dayOffset = hint.dayOffset;
+      state.p2p.targetTime = hint.timeStr;
+      runP2pSearch();
+    }
+
+    function isP2pRouteOperatingAtStopWindow(route, stopOffsetMins, estBoardMin, todayBit, yestBit, isArriveMode) {
+      if (!route || !route.dowMask || route.firstMin < 0 || route.lastMin < 0) {
+        return false;
+      }
+      const stopFirst = route.firstMin + stopOffsetMins;
+      const stopLast = route.lastMin + stopOffsetMins;
+      const slackBefore = isArriveMode ? 30 : 90;
+      const slackAfter = isArriveMode ? 90 : 25;
+
+      if ((route.dowMask & todayBit) !== 0) {
+        if (estBoardMin >= (stopFirst - slackBefore) && estBoardMin <= (stopLast + slackAfter)) {
+          return true;
+        }
+      }
+      if ((route.dowMask & yestBit) !== 0 && stopLast >= 1440) {
+        const spillLast = stopLast - 1440;
+        if (estBoardMin <= (spillLast + slackAfter)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function computeP2pJourneysFromTiles(tiles, orig, dest, timeCtx) {
       const stopsMap = new Map();
       const routesMap = new Map();
 
@@ -6701,12 +6894,20 @@
         }
       }
 
-      const { wd } = getLondonTimeParts(now);
-      const todayBit = 1 << jsWdToPyWd(wd);
+      const todayPyWd = timeCtx.pyWd;
+      const yestPyWd = (todayPyWd + 6) % 7;
+      const todayBit = 1 << todayPyWd;
+      const yestBit = 1 << yestPyWd;
+      const queryMins = timeCtx.minsOfDay;
+      const isArriveMode = timeCtx.mode === 'arrive';
 
       const allRoutes = Array.from(routesMap.values());
-      const activeToday = allRoutes.filter(r => !r.dowMask || (r.dowMask & todayBit) !== 0);
-      const pool = activeToday.length > 0 ? activeToday : allRoutes;
+      const pool = allRoutes.filter(r => {
+        if (!r.dowMask || r.firstMin < 0 || r.lastMin < 0) return false;
+        const runsToday = (r.dowMask & todayBit) !== 0;
+        const runsYestSpill = (r.dowMask & yestBit) !== 0 && r.lastMin >= 1380;
+        return runsToday || runsYestSpill;
+      });
 
       const findNearbyStopDist = (pt, radiusKm) => {
         const out = new Map();
@@ -6726,18 +6927,67 @@
       if (destStops.size < 3) destStops = findNearbyStopDist(dest, 0.95);
       if (destStops.size === 0) destStops = findNearbyStopDist(dest, 1.35);
 
-      if (origStops.size === 0 || destStops.size === 0) return [];
+      if (origStops.size === 0 || destStops.size === 0) {
+        return { options: [], firstBusHint: null };
+      }
 
       const WALK_M_PER_MIN = 75;
       const walkMins = (km) => Math.max(1, Math.round((km * 1000) / WALK_M_PER_MIN));
       const estWait = (hw) => Math.max(2, Math.min(18, Math.round((hw || 15) / 2)));
       const hubBonus = (name) => (/interchange|bus station|piccadilly|shudehill|victoria|airport|station/i.test(name || '') ? -3 : 0);
 
+      // Track earliest morning first-bus hint near origin (used when querying during midnight/closed hours)
+      let firstBusTodayMin = Infinity;
+      let firstBusTomorrowMin = Infinity;
+      const nextDayOffset = Math.min(6, timeCtx.dayOffset + 1);
+      const tomorrowBit = 1 << ((todayPyWd + 1) % 7);
+
       const origRouteHits = [];
       const destRouteHits = [];
       const directOptions = [];
 
-      // 1. Collect origin/destination route hits & compute 0-transfer (direct) options
+      for (const r of allRoutes) {
+        if (!r.dowMask || r.firstMin < 0 || r.lastMin < 0) continue;
+        let bestBoardAll = null;
+        for (let i = 0; i < r.stops.length - 1; i++) {
+          const dO = origStops.get(r.stops[i].id);
+          if (dO !== undefined && (!bestBoardAll || dO < bestBoardAll.distKm)) {
+            bestBoardAll = { idx: i, distKm: dO, stop: r.stops[i] };
+          }
+        }
+        if (bestBoardAll) {
+          const wStart = walkMins(bestBoardAll.distKm);
+          const leaveCandidate = Math.max(0, r.firstMin + (bestBoardAll.stop.offsetMins || 0) - wStart);
+          if ((r.dowMask & todayBit) !== 0 && leaveCandidate >= queryMins && leaveCandidate < firstBusTodayMin) {
+            firstBusTodayMin = leaveCandidate;
+          }
+          if ((r.dowMask & tomorrowBit) !== 0 && leaveCandidate < firstBusTomorrowMin) {
+            firstBusTomorrowMin = leaveCandidate;
+          }
+        }
+      }
+
+      const days7 = getNext7LondonDays(timeCtx.nowDate);
+      let firstBusHint = null;
+      if (firstBusTodayMin < Infinity) {
+        const dObj = days7[timeCtx.dayOffset] || days7[0];
+        firstBusHint = {
+          dayOffset: timeCtx.dayOffset,
+          mins: firstBusTodayMin,
+          timeStr: formatMinsTo24h(firstBusTodayMin),
+          dayLabel: dObj.isToday ? t('tt_today') : `${dObj.wdShort} (${dObj.dateLabel})`
+        };
+      } else if (firstBusTomorrowMin < Infinity && timeCtx.dayOffset < 6) {
+        const dObj = days7[nextDayOffset] || days7[0];
+        firstBusHint = {
+          dayOffset: nextDayOffset,
+          mins: firstBusTomorrowMin,
+          timeStr: formatMinsTo24h(firstBusTomorrowMin),
+          dayLabel: `${dObj.wdShort} (${dObj.dateLabel})`
+        };
+      }
+
+      // 1. Collect origin/destination route hits & compute 0-transfer (direct) options within operating hours
       for (const r of pool) {
         let bestBoard = null;
         let bestAlight = null;
@@ -6753,8 +7003,31 @@
           }
         }
 
-        if (bestBoard) origRouteHits.push({ route: r, board: bestBoard, prio: walkMins(bestBoard.distKm) + estWait(r.headway) });
-        if (bestAlight) destRouteHits.push({ route: r, alight: bestAlight, prio: walkMins(bestAlight.distKm) + estWait(r.headway) });
+        if (bestBoard) {
+          const w1 = walkMins(bestBoard.distKm);
+          const estBoardMin = isArriveMode ? (queryMins - 35) : (queryMins + w1);
+          const opOk = isArriveMode
+            ? isP2pRouteOperatingAtStopWindow(r, bestBoard.stop.offsetMins || 0, estBoardMin, todayBit, yestBit, true)
+            : isP2pRouteOperatingAtStopWindow(r, bestBoard.stop.offsetMins || 0, estBoardMin, todayBit, yestBit, false);
+          if (opOk) {
+            origRouteHits.push({ route: r, board: bestBoard, prio: w1 + estWait(r.headway) });
+          }
+        }
+        if (bestAlight) {
+          const w2 = walkMins(bestAlight.distKm);
+          const estAlightMin = isArriveMode ? (queryMins - w2) : (queryMins + 35);
+          const opOk = isP2pRouteOperatingAtStopWindow(
+            r,
+            bestAlight.stop.offsetMins || 0,
+            estAlightMin,
+            todayBit,
+            yestBit,
+            isArriveMode
+          );
+          if (opOk) {
+            destRouteHits.push({ route: r, alight: bestAlight, prio: w2 + estWait(r.headway) });
+          }
+        }
 
         if (bestBoard && bestAlight && bestBoard.idx < bestAlight.idx) {
           const w1 = walkMins(bestBoard.distKm);
@@ -6762,9 +7035,14 @@
           const wait1 = estWait(r.headway);
           const rawRide = (bestAlight.stop.offsetMins || 0) - (bestBoard.stop.offsetMins || 0);
           const ride1 = rawRide > 0 ? rawRide : Math.max(2, (bestAlight.idx - bestBoard.idx) * 2);
-          const depDate = new Date(now.getTime() + (w1 + wait1) * 60000);
-          const totalMins = w1 + wait1 + ride1 + w2;
-          const arrDate = new Date(now.getTime() + totalMins * 60000);
+          const estBoardMin = isArriveMode ? (queryMins - w2 - ride1) : (queryMins + w1);
+          if (!isP2pRouteOperatingAtStopWindow(r, bestBoard.stop.offsetMins || 0, estBoardMin, todayBit, yestBit, isArriveMode)) {
+            continue;
+          }
+
+          const depClockMin = isArriveMode ? Math.max(0, queryMins - w2 - ride1) : (queryMins + w1 + wait1);
+          const arrClockMin = depClockMin + ride1 + w2;
+          const totalMins = w1 + (isArriveMode ? 0 : wait1) + ride1 + w2;
 
           const leg = {
             routeId: r.routeId, dirIdx: r.dirIdx, number: r.number, headsign: r.headsign,
@@ -6772,20 +7050,23 @@
             boardStop: bestBoard.stop, alightStop: bestAlight.stop,
             stopsSlice: r.stops.slice(bestBoard.idx, bestAlight.idx + 1),
             rideMins: ride1, waitMins: wait1, isLive: false,
-            depMins: w1 + wait1, depTime: formatClockTime(depDate), vehicleRef: ''
+            depMins: w1 + wait1, depTime: formatMinsTo24h(depClockMin), vehicleRef: ''
           };
-          const fareInfo = evaluateUkFareAndHopper([leg], [], now);
+          const fareInfo = evaluateUkFareAndHopper([leg], [], timeCtx.nowDate);
           directOptions.push({
             id: `dir_${r.rKey}`,
             transfers: 0,
             totalMins,
-            arriveTime: formatClockTime(arrDate),
+            leaveTime: formatMinsTo24h(Math.max(0, depClockMin - w1)),
+            arriveTime: formatMinsTo24h(arrClockMin),
             totalWalkMins: w1 + w2,
             walkStart: { distM: Math.max(30, Math.round(bestBoard.distKm * 1000)), mins: w1 },
             walkEnd: { distM: Math.max(30, Math.round(bestAlight.distKm * 1000)), mins: w2 },
             transfer: null,
             transfersInfo: [],
             legs: [leg],
+            queryTimeMode: timeCtx.mode,
+            queryDayLabel: timeCtx.dayLabel,
             ...fareInfo
           });
         }
@@ -6853,14 +7134,18 @@
                 const ride2 = rawR2 > 0 ? rawR2 : Math.max(2, (aIdx2 - j) * 2);
 
                 const totalMins = w1 + wait1 + ride1 + xWalkMins + wait2 + ride2 + w2;
-                const score = totalMins + (xferKm * 10) + hubBonus(cand.stop.name);
+                const estDep2Min = isArriveMode ? (queryMins - w2 - ride2) : (queryMins + w1 + wait1 + ride1 + xWalkMins);
+                if (!isP2pRouteOperatingAtStopWindow(r2, st2.offsetMins || 0, estDep2Min, todayBit, yestBit, isArriveMode)) {
+                  continue;
+                }
 
+                const score = totalMins + (xferKm * 10) + hubBonus(cand.stop.name);
                 const pairKey = `${r1.routeId}__${r2.routeId}`;
                 const prev = bestTransferByPair.get(pairKey);
                 if (!prev || score < prev.score) {
-                  const dep1Date = new Date(now.getTime() + (w1 + wait1) * 60000);
-                  const dep2Date = new Date(now.getTime() + (w1 + wait1 + ride1 + xWalkMins + wait2) * 60000);
-                  const arrDate = new Date(now.getTime() + totalMins * 60000);
+                  const dep1Clock = isArriveMode ? Math.max(0, queryMins - w2 - ride2 - wait2 - xWalkMins - ride1) : (queryMins + w1 + wait1);
+                  const dep2Clock = dep1Clock + ride1 + xWalkMins + wait2;
+                  const arrClock = dep2Clock + ride2 + w2;
 
                   const leg1 = {
                     routeId: r1.routeId, dirIdx: r1.dirIdx, number: r1.number, headsign: r1.headsign,
@@ -6868,7 +7153,7 @@
                     boardStop: cand.hit.board.stop, alightStop: cand.stop,
                     stopsSlice: r1.stops.slice(cand.hit.board.idx, cand.stopIdx + 1),
                     rideMins: ride1, waitMins: wait1, isLive: false,
-                    depMins: w1 + wait1, depTime: formatClockTime(dep1Date), vehicleRef: ''
+                    depMins: w1 + wait1, depTime: formatMinsTo24h(dep1Clock), vehicleRef: ''
                   };
                   const leg2 = {
                     routeId: r2.routeId, dirIdx: r2.dirIdx, number: r2.number, headsign: r2.headsign,
@@ -6876,7 +7161,7 @@
                     boardStop: st2, alightStop: dHit.alight.stop,
                     stopsSlice: r2.stops.slice(j, aIdx2 + 1),
                     rideMins: ride2, waitMins: wait2, isLive: false,
-                    depMins: w1 + wait1 + ride1 + xWalkMins + wait2, depTime: formatClockTime(dep2Date), vehicleRef: ''
+                    depMins: w1 + wait1 + ride1 + xWalkMins + wait2, depTime: formatMinsTo24h(dep2Clock), vehicleRef: ''
                   };
                   const transferInfo = {
                     hub: cand.stop.name,
@@ -6885,20 +7170,23 @@
                     waitMins: wait2,
                     nextDepTime: leg2.depTime
                   };
-                  const fareInfo = evaluateUkFareAndHopper([leg1, leg2], [transferInfo], now);
+                  const fareInfo = evaluateUkFareAndHopper([leg1, leg2], [transferInfo], timeCtx.nowDate);
                   bestTransferByPair.set(pairKey, {
                     score,
                     option: {
                       id: `xfr_${r1.rKey}_${r2.rKey}`,
                       transfers: 1,
                       totalMins,
-                      arriveTime: formatClockTime(arrDate),
+                      leaveTime: formatMinsTo24h(Math.max(0, dep1Clock - w1)),
+                      arriveTime: formatMinsTo24h(arrClock),
                       totalWalkMins: w1 + xWalkMins + w2,
                       walkStart: { distM: Math.max(30, Math.round(cand.hit.board.distKm * 1000)), mins: w1 },
                       walkEnd: { distM: Math.max(30, Math.round(dHit.alight.distKm * 1000)), mins: w2 },
                       transfer: transferInfo,
                       transfersInfo: [transferInfo],
                       legs: [leg1, leg2],
+                      queryTimeMode: timeCtx.mode,
+                      queryDayLabel: timeCtx.dayLabel,
                       ...fareInfo
                     }
                   });
@@ -6915,7 +7203,6 @@
         .map(x => x.option);
 
       // 4. Compute 2-transfer (3-leg: R1 -> R2 -> R3) options when direct routes don't exist or < 6 1-transfer options
-      // Uses compressed spatial cells so scanning all middle routes runs in ~10-25ms in the browser!
       let xfer2Options = [];
       if (directOptions.length === 0 && xfer1Options.length < 6) {
         const compressCellMap = (rawMap, costField) => {
@@ -6969,7 +7256,6 @@
           const mStops = rMid.stops;
           if (mStops.length < 2) continue;
 
-          // Pass 1: find best boarding stop on rMid from any R1 in fastDownCells
           let bestEntry = null;
           for (let m = 0; m < mStops.length - 1; m++) {
             const stM = mStops[m];
@@ -6994,7 +7280,6 @@
           }
           if (!bestEntry) continue;
 
-          // Pass 2: find best alighting stop on rMid (after bestEntry.midIdx) connecting to any R3 in fastUpCells
           const r1Num = bestEntry.cand.hit.route.number.toUpperCase();
           const midNum = rMid.number.toUpperCase();
           let bestExit = null;
@@ -7041,17 +7326,27 @@
           const totalMins = tDep3 + ride3 + wEnd;
           if (totalMins > 240) continue;
 
+          const estDep2Min = isArriveMode ? (queryMins - wEnd - ride3 - wait3 - bestExit.xWalk - ride2) : (queryMins + tDep2);
+          if (!isP2pRouteOperatingAtStopWindow(rMid, bestEntry.midStop.offsetMins || 0, estDep2Min, todayBit, yestBit, isArriveMode)) {
+            continue;
+          }
+
           const tripleKey = `${r1.number.toUpperCase()}__${midNum}__${r3.number.toUpperCase()}`;
           const prev = best2XferByTriple.get(tripleKey);
           const score = totalMins + (bestEntry.xferKm + bestExit.xferKm) * 8;
           if (!prev || score < prev.score) {
+            const dep1Clock = isArriveMode ? Math.max(0, queryMins - totalMins + tDep1) : (queryMins + tDep1);
+            const dep2Clock = dep1Clock + ride1 + bestEntry.xWalk + wait2;
+            const dep3Clock = dep2Clock + ride2 + bestExit.xWalk + wait3;
+            const arrClock = dep3Clock + ride3 + wEnd;
+
             const leg1 = {
               routeId: r1.routeId, dirIdx: r1.dirIdx, number: r1.number, headsign: r1.headsign,
               operator: r1.operator, bg: r1.bg, fg: r1.fg, fareScheme: r1.fareScheme,
               boardStop: bestEntry.cand.hit.board.stop, alightStop: bestEntry.cand.stop,
               stopsSlice: r1.stops.slice(bestEntry.cand.hit.board.idx, bestEntry.cand.stopIdx + 1),
               rideMins: ride1, waitMins: wait1, isLive: false,
-              depMins: tDep1, depTime: formatClockTime(new Date(now.getTime() + tDep1 * 60000)), vehicleRef: ''
+              depMins: tDep1, depTime: formatMinsTo24h(dep1Clock), vehicleRef: ''
             };
             const leg2 = {
               routeId: rMid.routeId, dirIdx: rMid.dirIdx, number: rMid.number, headsign: rMid.headsign,
@@ -7059,7 +7354,7 @@
               boardStop: bestEntry.midStop, alightStop: bestExit.midStop,
               stopsSlice: mStops.slice(bestEntry.midIdx, bestExit.midIdx + 1),
               rideMins: ride2, waitMins: wait2, isLive: false,
-              depMins: tDep2, depTime: formatClockTime(new Date(now.getTime() + tDep2 * 60000)), vehicleRef: ''
+              depMins: tDep2, depTime: formatMinsTo24h(dep2Clock), vehicleRef: ''
             };
             const leg3 = {
               routeId: r3.routeId, dirIdx: r3.dirIdx, number: r3.number, headsign: r3.headsign,
@@ -7067,7 +7362,7 @@
               boardStop: bestExit.cand3.stop, alightStop: bestExit.cand3.hit.alight.stop,
               stopsSlice: r3.stops.slice(bestExit.cand3.stopIdx, bestExit.cand3.hit.alight.idx + 1),
               rideMins: ride3, waitMins: wait3, isLive: false,
-              depMins: tDep3, depTime: formatClockTime(new Date(now.getTime() + tDep3 * 60000)), vehicleRef: ''
+              depMins: tDep3, depTime: formatMinsTo24h(dep3Clock), vehicleRef: ''
             };
 
             const xfer1 = {
@@ -7085,7 +7380,7 @@
               nextDepTime: leg3.depTime
             };
             const transfersInfo = [xfer1, xfer2];
-            const fareInfo = evaluateUkFareAndHopper([leg1, leg2, leg3], transfersInfo, now);
+            const fareInfo = evaluateUkFareAndHopper([leg1, leg2, leg3], transfersInfo, timeCtx.nowDate);
 
             best2XferByTriple.set(tripleKey, {
               score,
@@ -7093,13 +7388,16 @@
                 id: `xfr2_${r1.rKey}_${rMid.rKey}_${r3.rKey}`,
                 transfers: 2,
                 totalMins,
-                arriveTime: formatClockTime(new Date(now.getTime() + totalMins * 60000)),
+                leaveTime: formatMinsTo24h(Math.max(0, dep1Clock - w1)),
+                arriveTime: formatMinsTo24h(arrClock),
                 totalWalkMins: w1 + bestEntry.xWalk + bestExit.xWalk + wEnd,
                 walkStart: { distM: Math.max(30, Math.round(bestEntry.cand.hit.board.distKm * 1000)), mins: w1 },
                 walkEnd: { distM: Math.max(30, Math.round(bestExit.cand3.hit.alight.distKm * 1000)), mins: wEnd },
                 transfer: { ...xfer1, hub: `${xfer1.hub} → ${xfer2.hub}` },
                 transfersInfo,
                 legs: [leg1, leg2, leg3],
+                queryTimeMode: timeCtx.mode,
+                queryDayLabel: timeCtx.dayLabel,
                 ...fareInfo
               }
             });
@@ -7121,88 +7419,285 @@
         seenSig.add(sig);
         deduped.push(opt);
       }
-      return deduped.slice(0, 16);
+      return { options: deduped.slice(0, 16), firstBusHint };
     }
 
-    async function enrichTopP2pWithTimetables(options) {
-      const top = options.slice(0, 6);
-      const now = new Date();
-      let updated = false;
+    /**
+     * Collect all valid departures (in minutes-of-day) at a stop for a given P2P time context,
+     * including yesterday's post-midnight spillover (>= 1440 -> 00:xx), live GPS in 'now' mode,
+     * and short-working destination filtering so incompatible short trips are skipped.
+     */
+    function getStopScheduleTimesForP2pLeg(route, dirIdx, boardStopId, alightStopId, timeCtx) {
+      if (!route || !route.directions || !route.directions[dirIdx]) return [];
+      const dir = route.directions[dirIdx];
+      const stops = Array.isArray(dir.stops) ? dir.stops : [];
+      const bIdx = stops.findIndex(s => s.id === boardStopId);
+      const aIdx = stops.findIndex(s => s.id === alightStopId);
+      if (bIdx < 0) return [];
+      const stop = stops[bIdx];
 
-      await Promise.all(top.map(async (opt) => {
-        const leg1 = opt.legs[0];
-        if (!leg1 || !leg1.routeId) return;
-        try {
-          const route = await fetchRouteDetail(leg1.routeId);
-          if (!route || !route.directions || !route.directions[leg1.dirIdx]) return;
-          const dir = route.directions[leg1.dirIdx];
-          const st = (dir.stops || []).find(s => s.id === leg1.boardStop.id);
-          if (!st) return;
-          const depRes = getStopDepartures(route, leg1.dirIdx, st, now);
-          const reachable = (depRes.departures || []).find(d => d.mins >= Math.max(0, opt.walkStart.mins - 1));
-          if (reachable) {
-            leg1.isLive = !!reachable.isLive;
-            leg1.depMins = reachable.mins;
-            leg1.depTime = formatClockTime(reachable.arrivalDate);
-            leg1.vehicleRef = reachable.vehicleRef || '';
-            const extraWait = Math.max(0, reachable.mins - opt.walkStart.mins);
-            leg1.waitMins = extraWait;
+      const todayPyWd = timeCtx.pyWd;
+      const yestPyWd = (todayPyWd + 6) % 7;
+      const todayBit = 1 << todayPyWd;
+      const yestBit = 1 << yestPyWd;
 
-            let curMins = reachable.mins + leg1.rideMins;
-            if (opt.tapBreakdown && opt.tapBreakdown[0]) {
-              opt.tapBreakdown[0].time = leg1.depTime;
-            }
-            const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
-            for (let i = 1; i < opt.legs.length; i++) {
-              const xf = xfers[i - 1];
-              const nextLeg = opt.legs[i];
-              curMins += (xf ? (xf.walkMins + xf.waitMins) : 0);
-              const nextDepStr = formatClockTime(new Date(now.getTime() + curMins * 60000));
-              nextLeg.depMins = curMins;
-              nextLeg.depTime = nextDepStr;
-              if (xf) xf.nextDepTime = nextDepStr;
-              if (opt.tapBreakdown && opt.tapBreakdown[i]) {
-                opt.tapBreakdown[i].time = nextDepStr;
-              }
-              curMins += nextLeg.rideMins;
-            }
-            opt.totalMins = curMins + opt.walkEnd.mins;
-            opt.arriveTime = formatClockTime(new Date(now.getTime() + opt.totalMins * 60000));
-            updated = true;
+      const entries = [];
+      const seenKey = new Set();
+      const pushEntry = (depMin, isLive, vehicleRef, shortDest) => {
+        if (shortDest && aIdx > bIdx && isShortWorkingIncompatible({ shortDest }, stops, bIdx, aIdx)) {
+          return;
+        }
+        const k = `${depMin}__${isLive ? 1 : 0}`;
+        if (seenKey.has(k)) return;
+        seenKey.add(k);
+        entries.push({ depMin, isLive, vehicleRef: vehicleRef || '' });
+      };
+
+      if (timeCtx.mode === 'now') {
+        const liveList = computeLiveGpsEstimatesForStop(route, dirIdx, stop, timeCtx.nowDate);
+        for (const lv of liveList) {
+          pushEntry(timeCtx.minsOfDay + lv.mins, true, lv.vehicleRef, '');
+        }
+      }
+
+      if (Array.isArray(stop.t)) {
+        const shortDests = Array.isArray(dir.shortDests) ? dir.shortDests : [];
+        for (const item of stop.t) {
+          const depM = item[0];
+          const mask = item[1];
+          const shortDest = (item.length >= 3 && shortDests[item[2]]) ? shortDests[item[2]] : '';
+          if ((mask & todayBit) !== 0) {
+            pushEntry(depM, false, '', shortDest);
           }
+          if (depM >= 1440 && (mask & yestBit) !== 0) {
+            pushEntry(depM - 1440, false, '', shortDest);
+          }
+        }
+      } else if (dir.sched && (Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun))) {
+        const offsetMins = stop.offsetMins || 0;
+        const todayArr = Array.isArray(dir.sched[dayKeyForWeekday(timeCtx.jsWd)]) ? dir.sched[dayKeyForWeekday(timeCtx.jsWd)] : [];
+        for (const depM of todayArr) {
+          pushEntry(depM + offsetMins, false, '', '');
+        }
+        const yestJsWd = (timeCtx.jsWd + 6) % 7;
+        const yestArr = Array.isArray(dir.sched[dayKeyForWeekday(yestJsWd)]) ? dir.sched[dayKeyForWeekday(yestJsWd)] : [];
+        for (const depM of yestArr) {
+          if (depM + offsetMins >= 1440) {
+            pushEntry(depM + offsetMins - 1440, false, '', '');
+          }
+        }
+      } else {
+        const headway = dir.headwayMins || 15;
+        const offsetMins = stop.offsetMins || 0;
+        for (let depM = 330; depM <= 1410; depM += headway) {
+          pushEntry(depM + offsetMins, false, '', '');
+        }
+      }
+
+      // Deduplicate scheduled trips that coincide within 3 mins of a live GPS vehicle
+      const liveMins = entries.filter(e => e.isLive).map(e => e.depMin);
+      const filtered = entries.filter(e => e.isLive || !liveMins.some(lm => Math.abs(lm - e.depMin) <= 3));
+      filtered.sort((a, b) => a.depMin - b.depMin);
+      return filtered;
+    }
+
+    /**
+     * Strictly verify ALL legs of every candidate P2P option against real BODS/TNDS timetables.
+     * - Eliminates options with no real buses (e.g. midnight / after last bus / missed connection).
+     * - Supports both forward ('now' / 'depart') and backward ('arrive') scheduling.
+     * - Recalculates Hopper 60-minute transfer eligibility & daily cap using real wait times.
+     */
+    async function verifyP2pOptionsWithRealTimetables(options, timeCtx) {
+      const candidates = options.slice(0, 12);
+      const uniqueRouteIds = new Set();
+      for (const opt of candidates) {
+        for (const lg of (opt.legs || [])) {
+          if (lg && lg.routeId) uniqueRouteIds.add(lg.routeId);
+        }
+      }
+
+      const routeMap = new Map();
+      await Promise.all(Array.from(uniqueRouteIds).map(async (rid) => {
+        try {
+          const r = await fetchRouteDetail(rid);
+          if (r) routeMap.set(rid, r);
         } catch {
-          // Keep headway estimate silently
+          // Route JSON unavailable; handled below
         }
       }));
 
-      if (updated && state.activeTab === 'plan' && !state.activeRouteId) {
-        renderPanel({ preserveScroll: true });
+      const MAX_FIRST_WAIT = 90;
+      const MAX_TRANSFER_WAIT = 60;
+      const verified = [];
+
+      for (const opt of candidates) {
+        const legs = opt.legs || [];
+        if (legs.length === 0) continue;
+        const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
+
+        const legSchedules = [];
+        let missingRouteDetail = false;
+        for (const lg of legs) {
+          const routeObj = routeMap.get(lg.routeId);
+          if (!routeObj) {
+            missingRouteDetail = true;
+            break;
+          }
+          const sched = getStopScheduleTimesForP2pLeg(
+            routeObj,
+            lg.dirIdx,
+            lg.boardStop.id,
+            lg.alightStop.id,
+            timeCtx
+          );
+          if (sched.length === 0) {
+            missingRouteDetail = true;
+            break;
+          }
+          legSchedules.push(sched);
+        }
+        if (missingRouteDetail) continue;
+
+        const chosen = new Array(legs.length);
+        let feasible = true;
+
+        if (timeCtx.mode === 'arrive') {
+          // Backward scheduling: pick latest bus for each leg arriving on or before target time
+          const lastIdx = legs.length - 1;
+          let latestAlightMin = timeCtx.minsOfDay - opt.walkEnd.mins;
+          for (let i = lastIdx; i >= 0; i--) {
+            const lg = legs[i];
+            const latestBoardMin = latestAlightMin - lg.rideMins;
+            const maxSlack = (i === lastIdx) ? MAX_FIRST_WAIT : MAX_TRANSFER_WAIT;
+            const sched = legSchedules[i];
+            let bestDep = null;
+            for (let k = sched.length - 1; k >= 0; k--) {
+              const cand = sched[k];
+              if (cand.depMin <= latestBoardMin && cand.depMin >= (latestBoardMin - maxSlack)) {
+                bestDep = cand;
+                break;
+              }
+            }
+            if (!bestDep) {
+              feasible = false;
+              break;
+            }
+            chosen[i] = bestDep;
+            if (i > 0) {
+              const xf = xfers[i - 1];
+              const xWalk = xf ? xf.walkMins : 1;
+              latestAlightMin = bestDep.depMin - xWalk - 2;
+            }
+          }
+        } else {
+          // Forward scheduling ('now' or 'depart')
+          let earliestBoardMin = timeCtx.minsOfDay + opt.walkStart.mins;
+          for (let i = 0; i < legs.length; i++) {
+            const lg = legs[i];
+            const maxWait = (i === 0) ? MAX_FIRST_WAIT : MAX_TRANSFER_WAIT;
+            const sched = legSchedules[i];
+            const bestDep = sched.find(c => c.depMin >= earliestBoardMin && c.depMin <= (earliestBoardMin + maxWait));
+            if (!bestDep) {
+              feasible = false;
+              break;
+            }
+            chosen[i] = bestDep;
+            if (i < legs.length - 1) {
+              const xf = xfers[i];
+              const xWalk = xf ? xf.walkMins : 1;
+              earliestBoardMin = bestDep.depMin + lg.rideMins + xWalk + 1;
+            }
+          }
+        }
+
+        if (!feasible) continue;
+
+        // Apply exact verified timings to all legs and transfers
+        const firstDep = chosen[0];
+        const lastIdx = legs.length - 1;
+        const lastDep = chosen[lastIdx];
+        const leaveMin = (timeCtx.mode === 'now')
+          ? timeCtx.minsOfDay
+          : Math.max(0, firstDep.depMin - opt.walkStart.mins);
+        const finalArrMin = lastDep.depMin + legs[lastIdx].rideMins + opt.walkEnd.mins;
+
+        if (timeCtx.mode === 'arrive' && finalArrMin > timeCtx.minsOfDay) continue;
+
+        for (let i = 0; i < legs.length; i++) {
+          const lg = legs[i];
+          const ch = chosen[i];
+          lg.isLive = !!ch.isLive;
+          lg.vehicleRef = ch.vehicleRef || '';
+          lg.depTime = formatMinsTo24h(ch.depMin);
+          lg.depMins = Math.max(0, ch.depMin - timeCtx.minsOfDay);
+          if (i === 0) {
+            lg.waitMins = Math.max(0, ch.depMin - (leaveMin + opt.walkStart.mins));
+          } else {
+            const prevAlight = chosen[i - 1].depMin + legs[i - 1].rideMins;
+            const xf = xfers[i - 1];
+            const xWalk = xf ? xf.walkMins : 1;
+            const actualWait = Math.max(0, ch.depMin - (prevAlight + xWalk));
+            lg.waitMins = actualWait;
+            if (xf) {
+              xf.waitMins = actualWait;
+              xf.nextDepTime = lg.depTime;
+            }
+          }
+        }
+
+        const totalMins = Math.max(1, finalArrMin - leaveMin);
+        const refreshedFare = evaluateUkFareAndHopper(legs, xfers, timeCtx.nowDate);
+
+        Object.assign(opt, refreshedFare, {
+          totalMins,
+          leaveTime: formatMinsTo24h(leaveMin),
+          arriveTime: formatMinsTo24h(finalArrMin),
+          queryTimeMode: timeCtx.mode,
+          queryDayLabel: timeCtx.dayLabel,
+          verifiedTimetable: true
+        });
+        verified.push(opt);
       }
+
+      return verified;
     }
 
     async function runP2pSearch() {
       const { origin, dest } = state.p2p;
       if (!origin || !dest) {
         state.p2p.options = [];
+        state.p2p.noServiceHint = null;
         renderPanel({ preserveScroll: false });
         return;
       }
 
+      const seq = (state.p2p.searchSeq || 0) + 1;
+      state.p2p.searchSeq = seq;
       state.p2p.loading = true;
       state.p2p.activeOptionId = null;
+      state.p2p.noServiceHint = null;
       renderPanel({ preserveScroll: false });
 
       try {
+        const timeCtx = getP2pQueryTimeContext();
         const tiles = await loadP2pTilesForJourney(origin, dest);
-        const options = computeP2pJourneysFromTiles(tiles, origin, dest, new Date());
-        state.p2p.options = options;
+        if (state.p2p.searchSeq !== seq) return;
+
+        const { options: rawOptions, firstBusHint } = computeP2pJourneysFromTiles(tiles, origin, dest, timeCtx);
+        state.p2p.noServiceHint = firstBusHint;
+
+        let finalOptions = [];
+        if (rawOptions.length > 0) {
+          finalOptions = await verifyP2pOptionsWithRealTimetables(rawOptions, timeCtx);
+        }
+        if (state.p2p.searchSeq !== seq) return;
+
+        state.p2p.options = finalOptions;
         state.p2p.loading = false;
         renderPanel({ preserveScroll: false });
-        if (options.length > 0) {
-          enrichTopP2pWithTimetables(options);
-        }
       } catch (err) {
         console.warn('P2P search error:', err);
+        if (state.p2p.searchSeq !== seq) return;
         state.p2p.loading = false;
         state.p2p.options = [];
         renderPanel({ preserveScroll: false });
@@ -7701,10 +8196,12 @@
     }
 
     function renderPlanTabHtml() {
-      const { origin, dest, sortMode, loading, options, usingDemoTiles, savedPlaces } = state.p2p;
+      const { origin, dest, sortMode, loading, options, usingDemoTiles, savedPlaces, timeMode, dayOffset, targetTime, noServiceHint } = state.p2p;
       const home = savedPlaces && savedPlaces.home;
       const work = savedPlaces && savedPlaces.work;
       const sorted = getSortedP2pOptions();
+      const timeCtx = getP2pQueryTimeContext();
+      const days7 = getNext7LondonDays(timeCtx.nowDate);
 
       const sortModes = [
         { id: 'cheapest', lbl: t('p2p_sort_cheapest') },
@@ -7712,6 +8209,12 @@
         { id: 'fewest', lbl: t('p2p_sort_fewest') },
         { id: 'direct', lbl: t('p2p_sort_direct') },
         { id: 'walk', lbl: t('p2p_sort_walk') }
+      ];
+
+      const timeModes = [
+        { id: 'now', lbl: t('p2p_time_mode_now') },
+        { id: 'depart', lbl: t('p2p_time_mode_depart') },
+        { id: 'arrive', lbl: t('p2p_time_mode_arrive') }
       ];
 
       let bodyHtml = '';
@@ -7731,13 +8234,36 @@
             <div class="text-sm font-semibold text-slate-600 dark:text-slate-300">${escapeHtml(t('p2p_searching'))}</div>
           </div>`;
       } else if (sorted.length === 0) {
-        const msgKey = (sortMode === 'direct' && options.length > 0) ? 'p2p_no_direct' : 'p2p_no_results_v2';
-        bodyHtml = `
-          <div class="py-12 px-6 text-center space-y-3 max-w-md mx-auto">
-            <div class="text-3xl">🚌</div>
-            <div class="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">${escapeHtml(t(msgKey))}</div>
-            ${sortMode === 'direct' && options.length > 0 ? `<button type="button" onclick="setP2pSortMode('cheapest')" class="accent-bg px-4 py-2 rounded-xl text-xs font-bold active:scale-95 transition">${escapeHtml(t('p2p_sort_cheapest'))}</button>` : ''}
-          </div>`;
+        if (sortMode === 'direct' && options.length > 0) {
+          bodyHtml = `
+            <div class="py-12 px-6 text-center space-y-3 max-w-md mx-auto">
+              <div class="text-3xl">🚌</div>
+              <div class="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">${escapeHtml(t('p2p_no_direct'))}</div>
+              <button type="button" onclick="setP2pSortMode('cheapest')" class="accent-bg px-4 py-2 rounded-xl text-xs font-bold active:scale-95 transition">${escapeHtml(t('p2p_sort_cheapest'))}</button>
+            </div>`;
+        } else if (noServiceHint) {
+          const timeMsg = t('p2p_no_service_at_time')
+            .replace('{day}', timeCtx.dayLabel)
+            .replace('{time}', timeCtx.timeStr);
+          const hintBtnText = t('p2p_try_first_bus_btn')
+            .replace('{day}', noServiceHint.dayLabel)
+            .replace('{time}', noServiceHint.timeStr);
+          bodyHtml = `
+            <div class="py-12 px-6 text-center space-y-3 max-w-md mx-auto">
+              <div class="text-3xl">🌙</div>
+              <div class="text-xs font-bold text-slate-700 dark:text-slate-200 leading-relaxed">${escapeHtml(timeMsg)}</div>
+              <button type="button" onclick="applyP2pFirstBusHint()"
+                      class="accent-bg px-4 py-2.5 rounded-xl text-xs font-extrabold shadow-sm active:scale-95 transition">
+                ☀️ ${escapeHtml(hintBtnText)}
+              </button>
+            </div>`;
+        } else {
+          bodyHtml = `
+            <div class="py-12 px-6 text-center space-y-3 max-w-md mx-auto">
+              <div class="text-3xl">🚌</div>
+              <div class="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">${escapeHtml(t('p2p_no_results_v2'))}</div>
+            </div>`;
+        }
       } else {
         const cards = sorted.map(opt => {
           const leg1 = opt.legs[0];
@@ -7752,9 +8278,13 @@
           const fareStrike = opt.fareOrig > opt.farePaid
             ? `<span class="text-[11px] text-slate-400 line-through tabular-nums mr-1">£${opt.fareOrig.toFixed(2)}</span>`
             : '';
-          const depTxt = leg1.isLive
+          const depTxt = (opt.queryTimeMode === 'now' && leg1.isLive)
             ? t('p2p_live_dep').replace('{m}', leg1.depMins).replace('{stop}', leg1.boardStop.name)
             : t('p2p_sched_dep').replace('{t}', leg1.depTime).replace('{stop}', leg1.boardStop.name);
+
+          const timeSummaryHtml = opt.queryTimeMode === 'now'
+            ? `${escapeHtml(t('p2p_approx_min').replace('{m}', opt.totalMins))}<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 ml-1">· ${escapeHtml(t('p2p_arrive_at').replace('{t}', opt.arriveTime))}</span>`
+            : `<span class="accent-text">${escapeHtml(opt.leaveTime)} → ${escapeHtml(opt.arriveTime)}</span><span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 ml-1">(${escapeHtml(t('p2p_approx_min').replace('{m}', opt.totalMins))})</span>`;
 
           const xfers = opt.transfersInfo || (opt.transfer ? [opt.transfer] : []);
           let xferTxt = `🚌 ${t('p2p_direct_tag')} · ${t('p2p_walk_total').replace('{m}', opt.totalWalkMins)}`;
@@ -7777,20 +8307,26 @@
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 ${renderP2pHopperBadgeHtml(opt)}
                 <div class="text-xs font-extrabold text-slate-900 dark:text-white tabular-nums">
-                  ${escapeHtml(t('p2p_approx_min').replace('{m}', opt.totalMins))}
-                  <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 ml-1">· ${escapeHtml(t('p2p_arrive_at').replace('{t}', opt.arriveTime))}</span>
+                  ${timeSummaryHtml}
                 </div>
               </div>
               <div class="pt-2 border-t theme-border space-y-1 text-[11px]">
-                <div class="truncate font-semibold ${leg1.isLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300'}">${escapeHtml(depTxt)}</div>
+                <div class="truncate font-semibold ${(opt.queryTimeMode === 'now' && leg1.isLive) ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300'}">${escapeHtml(depTxt)}</div>
                 <div class="truncate text-slate-500 dark:text-slate-400">${escapeHtml(xferTxt)}</div>
               </div>
             </div>`;
         }).join('');
 
+        const modeBannerLeft = timeMode === 'now'
+          ? t(usingDemoTiles ? 'p2p_demo_tiles_v2' : 'p2p_live_tiles_v2')
+          : t('p2p_scheduled_query_badge')
+              .replace('{mode}', t(timeMode === 'depart' ? 'p2p_time_mode_depart' : 'p2p_time_mode_arrive'))
+              .replace('{day}', timeCtx.dayLabel)
+              .replace('{time}', timeCtx.timeStr);
+
         bodyHtml = `
           <div class="px-4 py-2 theme-muted border-b theme-border flex items-center justify-between text-[11px] max-w-2xl mx-auto w-full">
-            <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${escapeHtml(t(usingDemoTiles ? 'p2p_demo_tiles_v2' : 'p2p_live_tiles_v2'))}</span>
+            <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${escapeHtml(modeBannerLeft)}</span>
             <span class="font-extrabold accent-text shrink-0 pl-2 tabular-nums">${escapeHtml(t('p2p_found_count').replace('{n}', sorted.length))}</span>
           </div>
           <div class="px-4 pt-3 pb-6 space-y-2.5 max-w-2xl mx-auto w-full">
@@ -7800,6 +8336,7 @@
 
       const showOrigPc = !!(origin && origin.postcode && origin.postcode !== origin.name);
       const showDestPc = !!(dest && dest.postcode && dest.postcode !== dest.name);
+      const timeInputVal = parseTimeInputToMins(targetTime) !== null ? targetTime : timeCtx.timeStr;
 
       return `
         <div class="flex-1 flex flex-col min-h-0 relative">
@@ -7866,6 +8403,33 @@
                   ? `<span class="text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[92px] truncate">· ${escapeHtml(work.postcode || work.name)}</span>`
                   : `<span class="text-[10px] accent-text font-semibold">(${escapeHtml(t('p2p_not_set_short'))})</span>`}
               </button>
+            </div>
+
+            <!-- Departure / Arrival Time Mode Selector (UK 7-Day Schedule) -->
+            <div class="space-y-2">
+              <div class="theme-muted p-1 rounded-xl border grid grid-cols-3 gap-1">
+                ${timeModes.map(tm => `
+                  <button type="button" onclick="setP2pTimeMode('${tm.id}')"
+                          class="py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold transition active:scale-95 ${timeMode === tm.id ? 'accent-bg shadow-sm' : 'text-slate-600 dark:text-slate-300'}">
+                    ${escapeHtml(tm.lbl)}
+                  </button>`).join('')}
+              </div>
+
+              ${timeMode !== 'now' ? `
+                <div class="theme-card rounded-xl border p-2 flex items-center gap-2">
+                  <select onchange="setP2pDayOffset(this.value)"
+                          aria-label="Day"
+                          class="theme-muted border rounded-lg px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-white flex-1 min-w-0 focus:outline-none">
+                    ${days7.map(d => `
+                      <option value="${d.offset}" ${d.offset === Number(dayOffset) ? 'selected' : ''}>
+                        ${escapeHtml(d.isToday ? `${t('tt_today')} (${d.dateLabel})` : `${d.wdShort} (${d.dateLabel})`)}
+                      </option>`).join('')}
+                  </select>
+                  <input type="time" value="${escapeHtml(timeInputVal)}" onchange="setP2pTargetTime(this.value)"
+                         aria-label="Time"
+                         class="theme-muted border rounded-lg px-2.5 py-1.5 text-xs font-extrabold tabular-nums text-slate-900 dark:text-white shrink-0 focus:outline-none" />
+                  <span class="text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0 hidden sm:inline">${escapeHtml(t('p2p_time_uk_hint'))}</span>
+                </div>` : ''}
             </div>
 
             <!-- Inline Falling Dropdown Anchored Directly Under Input Box -->
@@ -7945,10 +8509,13 @@
         const stopsCnt = Math.max(1, (lg.stopsSlice ? lg.stopsSlice.length : 2) - 1);
         const bInd = formatStopIndicator(lg.boardStop.indicator);
         const aInd = formatStopIndicator(lg.alightStop.indicator);
+        const isScheduledMode = opt.queryTimeMode && opt.queryTimeMode !== 'now';
         const depCountdownText = idx === 0
-          ? (lg.depMins <= 1
-              ? t('p2p_bus_dep_due')
-              : t('p2p_bus_dep_in').replace('{t}', formatCountdownText(lg.depMins)))
+          ? (isScheduledMode
+              ? t('p2p_sched_first_leg_tag').replace('{day}', opt.queryDayLabel || '')
+              : (lg.depMins <= 1
+                  ? t('p2p_bus_dep_due')
+                  : t('p2p_bus_dep_in').replace('{t}', formatCountdownText(lg.depMins))))
           : t('p2p_bus_dep_connect');
         const depBoxTheme = lg.isLive
           ? 'bg-emerald-500/10 border-emerald-500/35'
@@ -8054,9 +8621,12 @@
       const firstLeg = legs[0];
       const destPlace = state.p2p.dest;
       let stepNumber = 1;
+      const walkStartTitle = (opt.queryTimeMode && opt.queryTimeMode !== 'now' && opt.leaveTime)
+        ? `${t('p2p_step_walk_board')} · ${t('p2p_leave_home_at').replace('{t}', opt.leaveTime)}`
+        : t('p2p_step_walk_board');
       let stepsHtml = renderWalkStepCard(
         stepNumber++,
-        t('p2p_step_walk_board'),
+        walkStartTitle,
         t('p2p_walk_to_stop').replace('{stop}', firstLeg ? firstLeg.boardStop.name : ''),
         opt.walkStart.distM,
         opt.walkStart.mins,
@@ -8110,8 +8680,9 @@
           <div class="px-4 pt-2 pb-3 border-b theme-border shrink-0 flex items-center justify-between gap-2">
             <div>
               <div class="text-base font-extrabold text-slate-900 dark:text-white tabular-nums">
-                ${escapeHtml(t('p2p_approx_min').replace('{m}', opt.totalMins))}
-                <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 ml-1">· ${escapeHtml(t('p2p_arrive_at').replace('{t}', opt.arriveTime))}</span>
+                ${opt.queryTimeMode && opt.queryTimeMode !== 'now' && opt.leaveTime
+                  ? `<span class="accent-text">${escapeHtml(t('p2p_leave_at_short').replace('{t}', opt.leaveTime))}</span> · ${escapeHtml(t('p2p_arrive_at').replace('{t}', opt.arriveTime))} <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">(${escapeHtml(t('p2p_approx_min').replace('{m}', opt.totalMins))})</span>`
+                  : `${escapeHtml(t('p2p_approx_min').replace('{m}', opt.totalMins))}<span class="text-xs font-semibold text-slate-500 dark:text-slate-400 ml-1">· ${escapeHtml(t('p2p_arrive_at').replace('{t}', opt.arriveTime))}</span>`}
               </div>
               <div class="mt-1">${renderP2pHopperBadgeHtml(opt)}</div>
             </div>
