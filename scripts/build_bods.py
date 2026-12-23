@@ -23,7 +23,7 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.5
+# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.6
 # - Primary source: DfT BODS GTFS (all UK or regional feed)
 # - Backfill source: Traveline National Dataset (TNDS) via curl FTP + DfT NaPTAN
 # - AdaptiveConcurrencyController starts at max 6 parallel FTP streams and
@@ -37,8 +37,10 @@ from zoneinfo import ZoneInfo
 #   and school ServicedOrganisations calendars.
 # - Exports compact UK-wide P2P spatial tiles (_site/data/p2p/) and UK
 #   Hopper/Fare scheme classification (Bee Network, TfL, Lothian, etc.).
-# - NEW in v4.5: Downloads DfT NaPTAN first and applies authoritative WGS84
-#   coordinates, indicators & bearings across ALL BODS and TNDS stops.
+# - Downloads DfT NaPTAN first and applies authoritative WGS84 coordinates,
+#   indicators & bearings across ALL BODS and TNDS stops.
+# - NEW in v4.6: Preserves special routes & detour variants even on non-operating
+#   days / school holidays (distinct inactive shapes/headsigns + wider TNDS window).
 # ==============================================================================
 
 FEED_SCOPE = os.environ.get("BODS_FEED", "all").strip() or "all"
@@ -389,7 +391,7 @@ def fetch_uk_bank_holidays(date_objs):
     tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
     target_isos = {d.isoformat() for d, _, _ in date_objs}
     try:
-        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.5"})
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.6"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
@@ -515,7 +517,7 @@ def download_naptan_stops():
                     f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} "
                     f"(attempt {attempt}/3) ..."
                 )
-                req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.5"})
+                req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.6"})
                 with urllib.request.urlopen(req, timeout=150) as resp, open(csv_path, "wb") as f:
                     while True:
                         chunk = resp.read(1024 * 1024)
@@ -797,8 +799,6 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
     for seq, info in remaining:
         if len(variants_out) >= 3:
             break
-        if info["runs"] <= 0 and len(variants_out) >= 1:
-            continue
         if any(align_subpattern_to_main(seq, prev_seq) is not None for prev_seq in used_var_seqs):
             continue
 
@@ -1661,9 +1661,9 @@ def parse_tnds_xml_bytes(
         op_period = _find_child(svc, "OperatingPeriod")
         op_start = parse_iso_date(_child_text(op_period, "StartDate")) if op_period is not None else None
         op_end = parse_iso_date(_child_text(op_period, "EndDate")) if op_period is not None else None
-        if op_end and op_end < (today - datetime.timedelta(days=14)):
+        if op_end and op_end < (today - datetime.timedelta(days=30)):
             continue
-        if op_start and op_start > (today + datetime.timedelta(days=14)):
+        if op_start and op_start > (today + datetime.timedelta(days=90)):
             continue
 
         op_ref = _child_text(svc, "RegisteredOperatorRef")
@@ -2392,7 +2392,7 @@ def main():
     zip_path = Path("bods_gtfs.zip")
     t_bods_dl = time.monotonic()
     log(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.5"})
+    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.6"})
     with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
         while True:
             chunk = resp.read(1024 * 1024)
@@ -2539,9 +2539,9 @@ def main():
                 }
         log(f"Loaded {len(routes_meta):,} raw BODS routes")
 
-        # 5. Trips (fast csv.reader column-index mode)
+        # 5. Trips (fast csv.reader column-index mode; keeps inactive special routes & variants)
         raw_trips = []
-        active_rd_present = set()
+        active_pattern_keys = set()
 
         with zf.open("trips.txt") as f:
             reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"))
@@ -2552,6 +2552,7 @@ def main():
             i_svc = col_map.get("service_id", -1)
             i_dir = col_map.get("direction_id", -1)
             i_hs = col_map.get("trip_headsign", -1)
+            i_shape = col_map.get("shape_id", -1)
 
             if i_rid >= 0 and i_tid >= 0:
                 max_req = max(i_rid, i_tid)
@@ -2569,24 +2570,35 @@ def main():
                     svc_id = row[i_svc] if (i_svc >= 0 and rlen > i_svc) else ""
                     mask = active_services.get(svc_id, 0)
                     headsign = row[i_hs].strip() if (i_hs >= 0 and rlen > i_hs) else ""
+                    shape_id = row[i_shape].strip() if (i_shape >= 0 and rlen > i_shape) else ""
+                    pat_sig = shape_id or headsign.lower()
                     if mask:
-                        active_rd_present.add((rid, d_id))
-                        raw_trips.append((tid, rid, d_id, mask, headsign))
+                        active_pattern_keys.add((rid, d_id, pat_sig))
+                        raw_trips.append((tid, rid, d_id, mask, headsign, pat_sig))
                     else:
-                        raw_trips.append((tid, rid, d_id, 0, headsign))
+                        raw_trips.append((tid, rid, d_id, 0, headsign, pat_sig))
 
         del active_services
-        fallback_rd_added = set()
-        for tid, rid, d_id, mask, headsign in raw_trips:
+        inactive_patterns_kept = set()
+        inactive_count_by_rd = defaultdict(int)
+        for tid, rid, d_id, mask, headsign, pat_sig in raw_trips:
             if mask:
                 trips_keep[tid] = (rid, d_id, mask, headsign)
-            elif (rid, d_id) not in active_rd_present and (rid, d_id) not in fallback_rd_added:
-                fallback_rd_added.add((rid, d_id))
-                trips_keep[tid] = (rid, d_id, 0, headsign)
+            else:
+                pat_key = (rid, d_id, pat_sig)
+                if (
+                    pat_key not in active_pattern_keys
+                    and pat_key not in inactive_patterns_kept
+                    and inactive_count_by_rd[(rid, d_id)] < 5
+                ):
+                    inactive_patterns_kept.add(pat_key)
+                    inactive_count_by_rd[(rid, d_id)] += 1
+                    trips_keep[tid] = (rid, d_id, 0, headsign)
 
         del raw_trips
-        del active_rd_present
-        del fallback_rd_added
+        del active_pattern_keys
+        del inactive_patterns_kept
+        del inactive_count_by_rd
         log(f"Selected {len(trips_keep):,} BODS trips for full stop-time extraction")
 
         # 6. Stream stop_times.txt line-by-line via fast csv.reader into C uint64 arrays
