@@ -1237,7 +1237,7 @@
         p2p_map_direct_pill: '直達 {num} · 步行 {w} 分鐘 + 車程 {r} 分鐘',
         p2p_map_xfer_pill: '1 次轉乘：{n1} → {n2}（於 {hub} 轉車）',
         p2p_map_multi_pill: '{n} 次轉乘：{chain}（{hubs}）',
-        p2p_input_placeholder: '輸入 Postcode（如 BL1 7BD）或地點...',
+        p2p_input_placeholder: '輸入英國 Postcode 或地點...',
         p2p_sort_fewest: '🔁 最少轉乘',
         p2p_xfer_1_tag: '轉乘 1 次',
         p2p_xfer_2_tag: '轉乘 2 次',
@@ -1542,7 +1542,7 @@
         p2p_map_direct_pill: 'Direct {num} · {w}m walk + {r}m ride',
         p2p_map_xfer_pill: '1 Transfer: {n1} → {n2} (via {hub})',
         p2p_map_multi_pill: '{n} Transfers: {chain} ({hubs})',
-        p2p_input_placeholder: 'Type UK postcode (e.g. BL1 7BD) or place...',
+        p2p_input_placeholder: 'Type UK postcode or place...',
         p2p_sort_fewest: '🔁 Fewest Changes',
         p2p_xfer_1_tag: '1 transfer',
         p2p_xfer_2_tag: '2 transfers',
@@ -8090,7 +8090,7 @@
       const target = state.p2p.activeInputField || (!state.p2p.origin ? 'origin' : 'dest');
       applyPlaceToP2pField(target, {
         name: state.userLocation ? t('p2p_my_location') : 'Bolton Town Centre',
-        postcode: state.userLocation ? 'GPS' : 'BL1 1SE',
+        postcode: state.userLocation ? 'GPS' : '',
         lat: pt.lat,
         lng: pt.lng
       });
