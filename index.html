@@ -737,8 +737,29 @@
       if (!isoStr || isoStr === ('__' + 'APP_BUILT_AT' + '__')) return '';
       const d = new Date(isoStr);
       if (Number.isNaN(d.getTime())) return '';
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const ukPrefix = typeof t === 'function' ? t('app_tz_uk') : 'UK';
+      try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Europe/London',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+          timeZoneName: 'short'
+        }).formatToParts(d);
+        const map = {};
+        for (const p of parts) map[p.type] = p.value;
+        const hh = map.hour === '24' ? '00' : map.hour;
+        let tz = (map.timeZoneName || 'GMT').trim();
+        if (/GMT\+1|UTC\+1/i.test(tz)) tz = 'BST';
+        else if (/^UTC$/i.test(tz)) tz = 'GMT';
+        return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute} (${ukPrefix} ${tz})`;
+      } catch {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} (${ukPrefix} GMT)`;
+      }
     }
 
     function updateAppUpdateBannerUI() {
@@ -1116,6 +1137,7 @@
         app_version_label: '應用程式版本',
         app_version_local: '預覽版',
         app_updated_at_label: '更新時間：',
+        app_tz_uk: '英國',
         check_update_btn: '檢查更新',
         toast_checking_update: '正在檢查更新...',
         toast_update_found: '發現新版本，正在自動更新...',
@@ -1422,6 +1444,7 @@
         app_version_label: 'App Version',
         app_version_local: 'Preview',
         app_updated_at_label: 'Updated: ',
+        app_tz_uk: 'UK',
         check_update_btn: 'Check Update',
         toast_checking_update: 'Checking for updates...',
         toast_update_found: 'New version found, updating...',
@@ -5788,7 +5811,7 @@
                 ${escapeHtml(IS_STAMPED_BUILD ? APP_VERSION : t('app_version_local'))}
               </div>
               ${IS_STAMPED_BUILT_AT && formatAppBuiltAt(APP_BUILT_AT) ? `
-                <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate tabular-nums">
+                <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 leading-snug tabular-nums">
                   ${escapeHtml(t('app_updated_at_label'))}${escapeHtml(formatAppBuiltAt(APP_BUILT_AT))}
                 </div>
               ` : ''}
