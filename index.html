@@ -726,10 +726,20 @@
     // Stamped automatically by GitHub Actions on deploy; stays untouched in local preview
     const APP_VERSION = '__APP_VERSION__';
     const IS_STAMPED_BUILD = APP_VERSION !== ('__' + 'APP_VERSION' + '__');
+    const APP_BUILT_AT = '__APP_BUILT_AT__';
+    const IS_STAMPED_BUILT_AT = APP_BUILT_AT !== ('__' + 'APP_BUILT_AT' + '__');
     let appUpdateChecking = false;
     let lastAppUpdateCheckAt = 0;
     let pendingAppUpdateVersion = null;
     let dismissedAppUpdateVersion = null;
+
+    function formatAppBuiltAt(isoStr) {
+      if (!isoStr || isoStr === ('__' + 'APP_BUILT_AT' + '__')) return '';
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return '';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
 
     function updateAppUpdateBannerUI() {
       const wrap = document.getElementById('app-update-banner-wrap');
@@ -1105,6 +1115,7 @@
         ind_entrance: '入口',
         app_version_label: '應用程式版本',
         app_version_local: '預覽版',
+        app_updated_at_label: '更新時間：',
         check_update_btn: '檢查更新',
         toast_checking_update: '正在檢查更新...',
         toast_update_found: '發現新版本，正在自動更新...',
@@ -1410,6 +1421,7 @@
         ind_entrance: 'Entrance',
         app_version_label: 'App Version',
         app_version_local: 'Preview',
+        app_updated_at_label: 'Updated: ',
         check_update_btn: 'Check Update',
         toast_checking_update: 'Checking for updates...',
         toast_update_found: 'New version found, updating...',
@@ -5772,9 +5784,14 @@
           <div class="theme-card p-4 rounded-2xl border flex items-center justify-between gap-3">
             <div class="min-w-0">
               <div class="text-xs font-extrabold text-slate-700 dark:text-slate-200">${escapeHtml(t('app_version_label'))}</div>
-              <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              <div class="text-xs font-mono font-bold text-slate-600 dark:text-slate-300 mt-0.5 truncate tabular-nums">
                 ${escapeHtml(IS_STAMPED_BUILD ? APP_VERSION : t('app_version_local'))}
               </div>
+              ${IS_STAMPED_BUILT_AT && formatAppBuiltAt(APP_BUILT_AT) ? `
+                <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate tabular-nums">
+                  ${escapeHtml(t('app_updated_at_label'))}${escapeHtml(formatAppBuiltAt(APP_BUILT_AT))}
+                </div>
+              ` : ''}
             </div>
             <button type="button" onclick="checkForAppUpdate(true)"
                     class="theme-muted-btn shrink-0 px-3.5 py-2 rounded-xl border text-xs font-bold accent-text active:scale-95 transition">
