@@ -23,7 +23,7 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 # ==============================================================================
-# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.6
+# UKBus BODS + TNDS + NaPTAN + P2P Spatial Tiles Builder v4.7
 # - Primary source: DfT BODS GTFS (all UK or regional feed)
 # - Backfill source: Traveline National Dataset (TNDS) via curl FTP + DfT NaPTAN
 # - AdaptiveConcurrencyController starts at max 6 parallel FTP streams and
@@ -39,8 +39,11 @@ from zoneinfo import ZoneInfo
 #   Hopper/Fare scheme classification (Bee Network, TfL, Lothian, etc.).
 # - Downloads DfT NaPTAN first and applies authoritative WGS84 coordinates,
 #   indicators & bearings across ALL BODS and TNDS stops.
-# - NEW in v4.6: Preserves special routes & detour variants even on non-operating
-#   days / school holidays (distinct inactive shapes/headsigns + wider TNDS window).
+# - Preserves special routes & detour variants even on non-operating days /
+#   school holidays (distinct inactive shapes/headsigns + wider TNDS window).
+# - NEW in v4.7: Resilient curl-based HTTP downloader with stall detection,
+#   keepalive, byte-range resume, HTTP/1.1 fallback & zip/CSV validation for
+#   BODS GTFS and NaPTAN (prevents http.client.IncompleteRead crashes).
 # ==============================================================================
 
 FEED_SCOPE = os.environ.get("BODS_FEED", "all").strip() or "all"
@@ -391,7 +394,7 @@ def fetch_uk_bank_holidays(date_objs):
     tags_by_region_date = {"ew": defaultdict(set), "sc": defaultdict(set)}
     target_isos = {d.isoformat() for d, _, _ in date_objs}
     try:
-        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.6"})
+        req = urllib.request.Request(BANK_HOLIDAYS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.7"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for div_key, bucket in [("england-and-wales", "ew"), ("scotland", "sc")]:
@@ -500,46 +503,190 @@ def parse_naptan_csv_file(csv_path):
     return naptan_stops
 
 
-def download_naptan_stops():
-    """
-    Download official DfT NaPTAN CSV (free, keyless) for authoritative Great Britain
-    WGS84 stop coordinates, indicators & bearings across both BODS and TNDS stops.
-    """
-    naptan_stops = {}
-    csv_path = Path("naptan_stops.csv")
-    t0 = time.monotonic()
-    downloaded = False
-
+def is_valid_gtfs_zip(file_path):
+    if not file_path.exists() or file_path.stat().st_size < 100000:
+        return False
+    if not zipfile.is_zipfile(file_path):
+        return False
     try:
-        for attempt in range(1, 4):
+        with zipfile.ZipFile(file_path, "r") as archive:
+            names = set(archive.namelist())
+            return "stops.txt" in names and "routes.txt" in names
+    except Exception:
+        return False
+
+
+def is_valid_naptan_csv(file_path):
+    if not file_path.exists() or file_path.stat().st_size < 100000:
+        return False
+    try:
+        with open(file_path, "r", encoding="utf-8-sig", errors="replace") as handle:
+            header_line = handle.readline()
+            return "atcocode" in header_line.lower()
+    except Exception:
+        return False
+
+
+def download_http_file_resilient(
+    url,
+    dest_path,
+    label,
+    validator_fn,
+    max_attempts=6,
+    max_time_secs=600,
+    speed_limit_bps=4096,
+    speed_time_secs=45,
+):
+    curl_bin = shutil.which("curl")
+    started_at = time.monotonic()
+    use_resume = False
+    force_http11 = False
+
+    for attempt in range(1, max_attempts + 1):
+        if not use_resume:
+            dest_path.unlink(missing_ok=True)
+
+        before_bytes = dest_path.stat().st_size if dest_path.exists() else 0
+        can_resume = use_resume and before_bytes > 0
+
+        if curl_bin:
+            cmd = [
+                curl_bin,
+                "--location",
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--user-agent", "UKBus-PWA-Builder/4.7",
+                "--keepalive-time", "20",
+                "--connect-timeout", "30",
+                "--speed-limit", str(speed_limit_bps),
+                "--speed-time", str(speed_time_secs),
+                "--max-time", str(max_time_secs),
+                "-o", str(dest_path),
+            ]
+            if force_http11:
+                cmd.append("--http1.1")
+            if can_resume:
+                cmd.extend(["-C", "-"])
+            cmd.append(url)
+
+            action_desc = (
+                f"resuming from {before_bytes / (1024 * 1024):.1f} MB"
+                if can_resume
+                else "downloading"
+            )
+            proto_note = ", HTTP/1.1" if force_http11 else ""
+            log(
+                f"{label}: {action_desc} from {url} "
+                f"(attempt {attempt}/{max_attempts}{proto_note}) ..."
+            )
+
             try:
-                log(
-                    f"Downloading official DfT NaPTAN stop coordinates from {NAPTAN_CSV_URL} "
-                    f"(attempt {attempt}/3) ..."
+                proc = subprocess.run(
+                    cmd,
+                    text=True,
+                    capture_output=True,
+                    timeout=max_time_secs + 30,
                 )
-                req = urllib.request.Request(NAPTAN_CSV_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.6"})
-                with urllib.request.urlopen(req, timeout=150) as resp, open(csv_path, "wb") as f:
+                after_bytes = dest_path.stat().st_size if dest_path.exists() else 0
+                if proc.returncode == 0 and validator_fn(dest_path):
+                    elapsed = max(0.1, time.monotonic() - started_at)
+                    size_mb = after_bytes / (1024 * 1024)
+                    log(
+                        f"{label}: downloaded {size_mb:.1f} MB in {elapsed:.1f}s "
+                        f"({size_mb / elapsed:.2f} MB/s)"
+                    )
+                    return True
+
+                err_lines = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
+                short_err = err_lines[-1] if err_lines else f"curl exit code {proc.returncode}"
+                if proc.returncode == 0:
+                    short_err = "downloaded file failed integrity check"
+                    use_resume = False
+                elif proc.returncode in (33, 36):
+                    use_resume = False
+                else:
+                    if proc.returncode in (16, 92) or "http/2" in short_err.lower() or "stream" in short_err.lower():
+                        force_http11 = True
+                    use_resume = after_bytes > 0
+
+                log(
+                    f"Warning: {label} attempt {attempt}/{max_attempts} failed "
+                    f"({after_bytes / (1024 * 1024):.1f} MB received): {short_err}"
+                )
+            except subprocess.TimeoutExpired:
+                after_bytes = dest_path.stat().st_size if dest_path.exists() else 0
+                use_resume = after_bytes > 0
+                log(
+                    f"Warning: {label} attempt {attempt}/{max_attempts} timed out "
+                    f"({after_bytes / (1024 * 1024):.1f} MB received)"
+                )
+            except Exception as exc:
+                use_resume = False
+                log(f"Warning: {label} attempt {attempt}/{max_attempts} error: {exc}")
+        else:
+            log(f"{label}: downloading from {url} via urllib (attempt {attempt}/{max_attempts}) ...")
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "UKBus-PWA-Builder/4.7"})
+                with urllib.request.urlopen(req, timeout=180) as resp, open(dest_path, "wb") as out_f:
                     while True:
                         chunk = resp.read(1024 * 1024)
                         if not chunk:
                             break
-                        f.write(chunk)
-                if csv_path.exists() and csv_path.stat().st_size > 100000:
-                    downloaded = True
-                    break
+                        out_f.write(chunk)
+                if validator_fn(dest_path):
+                    elapsed = max(0.1, time.monotonic() - started_at)
+                    size_mb = dest_path.stat().st_size / (1024 * 1024)
+                    log(
+                        f"{label}: downloaded {size_mb:.1f} MB in {elapsed:.1f}s "
+                        f"({size_mb / elapsed:.2f} MB/s)"
+                    )
+                    return True
+                log(f"Warning: {label} attempt {attempt}/{max_attempts} failed integrity check")
             except Exception as exc:
-                log(f"Warning: NaPTAN download attempt {attempt} failed: {exc}")
-                if attempt < 3:
-                    time.sleep(3 * attempt)
+                log(f"Warning: {label} attempt {attempt}/{max_attempts} failed: {exc}")
 
+        if attempt < max_attempts:
+            time.sleep(min(20, 4 * attempt))
+
+    dest_path.unlink(missing_ok=True)
+    return False
+
+
+def download_bods_gtfs(zip_path):
+    ok = download_http_file_resilient(
+        GTFS_URL,
+        zip_path,
+        f"BODS GTFS ({FEED_SCOPE})",
+        is_valid_gtfs_zip,
+        max_attempts=6,
+        max_time_secs=600,
+        speed_limit_bps=4096,
+        speed_time_secs=45,
+    )
+    if not ok:
+        raise RuntimeError(f"Failed to download valid BODS GTFS archive after retries: {GTFS_URL}")
+
+
+def download_naptan_stops():
+    naptan_stops = {}
+    csv_path = Path("naptan_stops.csv")
+
+    try:
+        downloaded = download_http_file_resilient(
+            NAPTAN_CSV_URL,
+            csv_path,
+            "DfT NaPTAN CSV",
+            is_valid_naptan_csv,
+            max_attempts=4,
+            max_time_secs=300,
+            speed_limit_bps=4096,
+            speed_time_secs=45,
+        )
         if not downloaded:
             log("Warning: NaPTAN unavailable; falling back to BODS/TNDS inline coordinates.")
             return naptan_stops
 
-        log(
-            f"Downloaded NaPTAN CSV ({csv_path.stat().st_size / (1024 * 1024):.1f} MB "
-            f"in {time.monotonic() - t0:.1f}s)"
-        )
         t_parse = time.monotonic()
         naptan_stops = parse_naptan_csv_file(csv_path)
         log(
@@ -2390,19 +2537,7 @@ def main():
     naptan_indexed_count = len(naptan_stops)
 
     zip_path = Path("bods_gtfs.zip")
-    t_bods_dl = time.monotonic()
-    log(f"Downloading BODS GTFS ({FEED_SCOPE}) from {GTFS_URL} ...")
-    req = urllib.request.Request(GTFS_URL, headers={"User-Agent": "UKBus-PWA-Builder/4.6"})
-    with urllib.request.urlopen(req, timeout=360) as resp, open(zip_path, "wb") as f:
-        while True:
-            chunk = resp.read(1024 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-    log(
-        f"Downloaded {zip_path.stat().st_size / (1024 * 1024):.1f} MB "
-        f"in {time.monotonic() - t_bods_dl:.1f}s"
-    )
+    download_bods_gtfs(zip_path)
 
     stops_list = []       # idx -> (stop_id, name, ind, lat, lng)
     stop_id_to_idx = {}   # stop_id -> idx
