@@ -1232,7 +1232,8 @@
         p2p_arrive_at: '{t} 到達',
         p2p_walk_total: '總步行 {m} 分鐘',
         p2p_xfer_summary: '於 {hub} 轉車 · 步行 {w} 分鐘',
-        p2p_live_dep: '🟢 {m} 分鐘後於 {stop} 開出',
+        p2p_live_dep: '🟢 實時：{m} 分鐘後於 {stop} 開出',
+        p2p_live_dep_due: '🟢 實時：即將於 {stop} 埋站',
         p2p_sched_dep: '🕒 預計 {t} 於 {stop} 開出',
         p2p_hopper_free: '免費轉乘 · 慳 {save}',
         p2p_hopper_warn: '近 60 分鐘時限（約 {hop} 分鐘）',
@@ -1245,6 +1246,9 @@
         gmaps_walk_btn: '步行導航',
         p2p_step_badge: '步驟 {n}',
         p2p_step_walk_board: '步行前往上車站',
+        p2p_at_stop_board: '已在車站旁（無需步行）',
+        p2p_at_stop_dest: '落車即達目的地',
+        p2p_gps_updating: '正在取得最新 GPS 位置...',
         p2p_step_take_bus: '乘搭 {num} 號巴士',
         p2p_step_walk_dest: '步行前往目的地',
         p2p_walk_duration_dist: '步程約 {m} 分鐘 · 距離 {dist}',
@@ -1539,7 +1543,8 @@
         p2p_arrive_at: 'Arrive {t}',
         p2p_walk_total: '{m} min walk',
         p2p_xfer_summary: 'Change at {hub} · {w} min walk',
-        p2p_live_dep: '🟢 Live in {m} min from {stop}',
+        p2p_live_dep: '🟢 Live: {m} min at {stop}',
+        p2p_live_dep_due: '🟢 Live: Due now at {stop}',
         p2p_sched_dep: '🕒 Est. {t} from {stop}',
         p2p_hopper_free: 'Free Hopper · Save {save}',
         p2p_hopper_warn: 'Near 60m limit (~{hop} min)',
@@ -1552,6 +1557,9 @@
         gmaps_walk_btn: 'Walk Nav',
         p2p_step_badge: 'Step {n}',
         p2p_step_walk_board: 'Walk to Bus Stop',
+        p2p_at_stop_board: 'Already at bus stop (no walk needed)',
+        p2p_at_stop_dest: 'Right at destination',
+        p2p_gps_updating: 'Getting fresh GPS location...',
         p2p_step_take_bus: 'Take Bus {num}',
         p2p_step_walk_dest: 'Walk to Destination',
         p2p_walk_duration_dist: '~{m} min walk · {dist}',
@@ -2943,7 +2951,7 @@
       return `${(minLng - pad).toFixed(4)},${(minLat - pad).toFixed(4)},${(maxLng + pad).toFixed(4)},${(maxLat + pad).toFixed(4)}`;
     }
 
-    async function fetchLiveBusesForRoute(route, force = false) {
+    async function fetchLiveBusesForRoute(route, force = false, timeoutMs = 8000) {
       if (!route || !BODS_CONFIG.liveWorkerUrl) return;
       const existing = state.liveVehiclesByRoute[route.id];
       if (!force && existing && (Date.now() - existing.fetchedAt) < 12000) {
@@ -2962,7 +2970,7 @@
 
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         const res = await fetch(`${BODS_CONFIG.liveWorkerUrl}/?${params.toString()}`, { signal: controller.signal });
         clearTimeout(timer);
 
@@ -6972,7 +6980,13 @@
       }
 
       const WALK_M_PER_MIN = 75;
-      const walkMins = (km) => Math.max(1, Math.round((km * 1000) / WALK_M_PER_MIN));
+      const AT_STOP_THRESHOLD_M = 40;
+      const walkMins = (km) => {
+        const distM = Math.round(km * 1000);
+        if (distM < AT_STOP_THRESHOLD_M) return 0;
+        return Math.max(1, Math.round(distM / WALK_M_PER_MIN));
+      };
+      const xferWalkMins = (km) => (km < 0.02 ? 1 : Math.max(1, walkMins(km)));
       const estWait = (hw) => Math.max(2, Math.min(18, Math.round((hw || 15) / 2)));
       const hubBonus = (name) => (/interchange|bus station|piccadilly|shudehill|victoria|airport|station/i.test(name || '') ? -3 : 0);
 
@@ -7100,8 +7114,8 @@
             leaveTime: formatMinsTo24h(Math.max(0, depClockMin - w1)),
             arriveTime: formatMinsTo24h(arrClockMin),
             totalWalkMins: w1 + w2,
-            walkStart: { distM: Math.max(30, Math.round(bestBoard.distKm * 1000)), mins: w1 },
-            walkEnd: { distM: Math.max(30, Math.round(bestAlight.distKm * 1000)), mins: w2 },
+            walkStart: { distM: Math.round(bestBoard.distKm * 1000), mins: w1 },
+            walkEnd: { distM: Math.round(bestAlight.distKm * 1000), mins: w2 },
             transfer: null,
             transfersInfo: [],
             legs: [leg],
@@ -7166,7 +7180,7 @@
 
                 const w1 = walkMins(cand.hit.board.distKm);
                 const w2 = walkMins(dHit.alight.distKm);
-                const xWalkMins = xferKm < 0.02 ? 1 : walkMins(xferKm);
+                const xWalkMins = xferWalkMins(xferKm);
                 const wait1 = estWait(r1.headway);
                 const wait2 = estWait(r2.headway);
                 const ride1 = cand.ride1;
@@ -7220,8 +7234,8 @@
                       leaveTime: formatMinsTo24h(Math.max(0, dep1Clock - w1)),
                       arriveTime: formatMinsTo24h(arrClock),
                       totalWalkMins: w1 + xWalkMins + w2,
-                      walkStart: { distM: Math.max(30, Math.round(cand.hit.board.distKm * 1000)), mins: w1 },
-                      walkEnd: { distM: Math.max(30, Math.round(dHit.alight.distKm * 1000)), mins: w2 },
+                      walkStart: { distM: Math.round(cand.hit.board.distKm * 1000), mins: w1 },
+                      walkEnd: { distM: Math.round(dHit.alight.distKm * 1000), mins: w2 },
                       transfer: transferInfo,
                       transfersInfo: [transferInfo],
                       legs: [leg1, leg2],
@@ -7309,7 +7323,7 @@
                   if (cand.hit.route.number.toUpperCase() === rMid.number.toUpperCase()) continue;
                   const xKm = cand.stop.id === stM.id ? 0 : haversineKm(cand.stop.lat, cand.stop.lng, stM.lat, stM.lng);
                   if (xKm > 0.28) continue;
-                  const xWalk = xKm < 0.02 ? 1 : walkMins(xKm);
+                  const xWalk = xferWalkMins(xKm);
                   const entryScore = cand.cost1 + xWalk + hubBonus(cand.stop.name) - (m * 0.05);
                   if (!bestEntry || entryScore < bestEntry.score) {
                     bestEntry = { score: entryScore, cand, midIdx: m, midStop: stM, xferKm: xKm, xWalk };
@@ -7338,7 +7352,7 @@
                   if (r3Num === midNum || r3Num === r1Num) continue;
                   const xKm = stM.id === cand3.stop.id ? 0 : haversineKm(stM.lat, stM.lng, cand3.stop.lat, cand3.stop.lng);
                   if (xKm > 0.28) continue;
-                  const xWalk = xKm < 0.02 ? 1 : walkMins(xKm);
+                  const xWalk = xferWalkMins(xKm);
                   const exitScore = rideMid + xWalk + cand3.cost3 + hubBonus(stM.name);
                   if (!bestExit || exitScore < bestExit.score) {
                     bestExit = { score: exitScore, cand3, midIdx: m, midStop: stM, rideMid, xferKm: xKm, xWalk };
@@ -7431,8 +7445,8 @@
                 leaveTime: formatMinsTo24h(Math.max(0, dep1Clock - w1)),
                 arriveTime: formatMinsTo24h(arrClock),
                 totalWalkMins: w1 + bestEntry.xWalk + bestExit.xWalk + wEnd,
-                walkStart: { distM: Math.max(30, Math.round(bestEntry.cand.hit.board.distKm * 1000)), mins: w1 },
-                walkEnd: { distM: Math.max(30, Math.round(bestExit.cand3.hit.alight.distKm * 1000)), mins: wEnd },
+                walkStart: { distM: Math.round(bestEntry.cand.hit.board.distKm * 1000), mins: w1 },
+                walkEnd: { distM: Math.round(bestExit.cand3.hit.alight.distKm * 1000), mins: wEnd },
                 transfer: { ...xfer1, hub: `${xfer1.hub} → ${xfer2.hub}` },
                 transfersInfo,
                 legs: [leg1, leg2, leg3],
@@ -7566,6 +7580,35 @@
         }
       }));
 
+      // In 'now' mode, actively fetch live GPS for first-leg candidate routes so delayed/approaching buses are detected
+      if (timeCtx.mode === 'now' && BODS_CONFIG.liveWorkerUrl) {
+        const firstLegRouteIds = new Set();
+        for (const opt of candidates) {
+          const lg0 = opt.legs && opt.legs[0];
+          if (lg0 && lg0.routeId && routeMap.has(lg0.routeId)) {
+            firstLegRouteIds.add(lg0.routeId);
+          }
+        }
+        await Promise.all(Array.from(firstLegRouteIds).slice(0, 10).map((rid) => {
+          const rObj = routeMap.get(rid);
+          return rObj ? fetchLiveBusesForRoute(rObj, false, 3500).catch(() => {}) : Promise.resolve();
+        }));
+      }
+
+      let activeTimeCtx = timeCtx;
+      if (timeCtx.mode === 'now') {
+        const freshNow = new Date();
+        const { wd: freshJsWd, minsOfDay: freshMins } = getLondonTimeParts(freshNow);
+        activeTimeCtx = {
+          ...timeCtx,
+          nowDate: freshNow,
+          jsWd: freshJsWd,
+          pyWd: jsWdToPyWd(freshJsWd),
+          minsOfDay: freshMins,
+          timeStr: formatMinsTo24h(freshMins)
+        };
+      }
+
       const MAX_FIRST_WAIT = 90;
       const MAX_TRANSFER_WAIT = 60;
       const verified = [];
@@ -7588,7 +7631,7 @@
             lg.dirIdx,
             lg.boardStop.id,
             lg.alightStop.id,
-            timeCtx
+            activeTimeCtx
           );
           if (sched.length === 0) {
             missingRouteDetail = true;
@@ -7601,10 +7644,10 @@
         const chosen = new Array(legs.length);
         let feasible = true;
 
-        if (timeCtx.mode === 'arrive') {
+        if (activeTimeCtx.mode === 'arrive') {
           // Backward scheduling: pick latest bus for each leg arriving on or before target time
           const lastIdx = legs.length - 1;
-          let latestAlightMin = timeCtx.minsOfDay - opt.walkEnd.mins;
+          let latestAlightMin = activeTimeCtx.minsOfDay - opt.walkEnd.mins;
           for (let i = lastIdx; i >= 0; i--) {
             const lg = legs[i];
             const latestBoardMin = latestAlightMin - lg.rideMins;
@@ -7631,7 +7674,7 @@
           }
         } else {
           // Forward scheduling ('now' or 'depart')
-          let earliestBoardMin = timeCtx.minsOfDay + opt.walkStart.mins;
+          let earliestBoardMin = activeTimeCtx.minsOfDay + opt.walkStart.mins;
           for (let i = 0; i < legs.length; i++) {
             const lg = legs[i];
             const maxWait = (i === 0) ? MAX_FIRST_WAIT : MAX_TRANSFER_WAIT;
@@ -7656,12 +7699,12 @@
         const firstDep = chosen[0];
         const lastIdx = legs.length - 1;
         const lastDep = chosen[lastIdx];
-        const leaveMin = (timeCtx.mode === 'now')
-          ? timeCtx.minsOfDay
+        const leaveMin = (activeTimeCtx.mode === 'now')
+          ? activeTimeCtx.minsOfDay
           : Math.max(0, firstDep.depMin - opt.walkStart.mins);
         const finalArrMin = lastDep.depMin + legs[lastIdx].rideMins + opt.walkEnd.mins;
 
-        if (timeCtx.mode === 'arrive' && finalArrMin > timeCtx.minsOfDay) continue;
+        if (activeTimeCtx.mode === 'arrive' && finalArrMin > activeTimeCtx.minsOfDay) continue;
 
         for (let i = 0; i < legs.length; i++) {
           const lg = legs[i];
@@ -7669,7 +7712,7 @@
           lg.isLive = !!ch.isLive;
           lg.vehicleRef = ch.vehicleRef || '';
           lg.depTime = formatMinsTo24h(ch.depMin);
-          lg.depMins = Math.max(0, ch.depMin - timeCtx.minsOfDay);
+          lg.depMins = Math.max(0, ch.depMin - activeTimeCtx.minsOfDay);
           if (i === 0) {
             lg.waitMins = Math.max(0, ch.depMin - (leaveMin + opt.walkStart.mins));
           } else {
@@ -7686,14 +7729,14 @@
         }
 
         const totalMins = Math.max(1, finalArrMin - leaveMin);
-        const refreshedFare = evaluateUkFareAndHopper(legs, xfers, timeCtx.nowDate);
+        const refreshedFare = evaluateUkFareAndHopper(legs, xfers, activeTimeCtx.nowDate);
 
         Object.assign(opt, refreshedFare, {
           totalMins,
           leaveTime: formatMinsTo24h(leaveMin),
           arriveTime: formatMinsTo24h(finalArrMin),
-          queryTimeMode: timeCtx.mode,
-          queryDayLabel: timeCtx.dayLabel,
+          queryTimeMode: activeTimeCtx.mode,
+          queryDayLabel: activeTimeCtx.dayLabel,
           verifiedTimetable: true
         });
         verified.push(opt);
@@ -8125,15 +8168,82 @@
       applyPlaceToP2pField(target, item);
     }
 
+    let p2pGpsRequestSeq = 0;
+
     function useP2pGpsForInline() {
-      const pt = state.userLocation || BODS_CONFIG.defaultLocation;
       const target = state.p2p.activeInputField || (!state.p2p.origin ? 'origin' : 'dest');
-      applyPlaceToP2pField(target, {
-        name: state.userLocation ? t('p2p_my_location') : 'Bolton Town Centre',
-        postcode: state.userLocation ? 'GPS' : '',
-        lat: pt.lat,
-        lng: pt.lng
+      const hadCachedLoc = !!state.userLocation;
+      const reqSeq = ++p2pGpsRequestSeq;
+
+      const buildGpsPlace = (lat, lng, isFallback = false) => ({
+        name: isFallback ? 'Bolton Town Centre' : t('p2p_my_location'),
+        postcode: isFallback ? '' : 'GPS',
+        lat,
+        lng,
+        isLiveGps: !isFallback
       });
+
+      if (hadCachedLoc) {
+        applyPlaceToP2pField(target, buildGpsPlace(state.userLocation.lat, state.userLocation.lng, false));
+      } else if (!navigator.geolocation) {
+        applyPlaceToP2pField(target, buildGpsPlace(BODS_CONFIG.defaultLocation.lat, BODS_CONFIG.defaultLocation.lng, true));
+        return;
+      } else {
+        showToast(t('p2p_gps_updating'));
+      }
+
+      if (!navigator.geolocation) return;
+
+      let settled = false;
+      const finishFreshGps = (coords) => {
+        if (settled || reqSeq !== p2pGpsRequestSeq) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+
+        if (!coords) {
+          if (!hadCachedLoc) {
+            applyPlaceToP2pField(target, buildGpsPlace(BODS_CONFIG.defaultLocation.lat, BODS_CONFIG.defaultLocation.lng, true));
+          }
+          return;
+        }
+
+        const freshLat = coords.latitude;
+        const freshLng = coords.longitude;
+        state.userLocation = { lat: freshLat, lng: freshLng };
+
+        if (!hadCachedLoc) {
+          applyPlaceToP2pField(target, buildGpsPlace(freshLat, freshLng, false));
+          return;
+        }
+
+        let slotKey = null;
+        if (state.p2p[target] && state.p2p[target].isLiveGps) {
+          slotKey = target;
+        } else {
+          const other = target === 'origin' ? 'dest' : 'origin';
+          if (state.p2p[other] && state.p2p[other].isLiveGps) slotKey = other;
+        }
+        if (!slotKey) return;
+
+        const prev = state.p2p[slotKey];
+        const movedM = haversineKm(prev.lat, prev.lng, freshLat, freshLng) * 1000;
+        state.p2p[slotKey] = buildGpsPlace(freshLat, freshLng, false);
+
+        if (movedM >= 15 && state.p2p.origin && state.p2p.dest && !state.p2p.activeOptionId) {
+          runP2pSearch();
+        }
+      };
+
+      const safetyTimer = setTimeout(() => finishFreshGps(null), 6500);
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => finishFreshGps(pos.coords),
+          () => finishFreshGps(null),
+          { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+        );
+      } catch {
+        finishFreshGps(null);
+      }
     }
 
     function tapP2pSavedPlaceChip(slot) {
@@ -8319,7 +8429,9 @@
             ? `<span class="text-[11px] text-slate-400 line-through tabular-nums mr-1">£${opt.fareOrig.toFixed(2)}</span>`
             : '';
           const depTxt = (opt.queryTimeMode === 'now' && leg1.isLive)
-            ? t('p2p_live_dep').replace('{m}', leg1.depMins).replace('{stop}', leg1.boardStop.name)
+            ? (leg1.depMins <= 0
+                ? t('p2p_live_dep_due').replace('{stop}', leg1.boardStop.name)
+                : t('p2p_live_dep').replace('{m}', leg1.depMins).replace('{stop}', leg1.boardStop.name))
             : t('p2p_sched_dep').replace('{t}', leg1.depTime).replace('{stop}', leg1.boardStop.name);
 
           const timeSummaryHtml = opt.queryTimeMode === 'now'
@@ -8643,20 +8755,38 @@
           </div>`;
       };
 
-      const renderWalkStepCard = (stepNumber, titleText, targetText, distM, mins, targetPoint, iconEmoji = '🚶') => `
-        <div class="rounded-2xl theme-muted border border-dashed px-3.5 py-2.5 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="px-2 py-0.5 rounded-md theme-card border text-[10px] font-extrabold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber))}</span>
-              <span class="text-xs font-extrabold text-slate-700 dark:text-slate-200 truncate">${iconEmoji} ${escapeHtml(titleText)}</span>
+      const renderWalkStepCard = (stepNumber, titleText, targetText, distM, mins, targetPoint, iconEmoji = '🚶', atStopTitle = '') => {
+        if (mins <= 0 && atStopTitle) {
+          return `
+            <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-2.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber))}</span>
+                  <span class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 truncate">✅ ${escapeHtml(atStopTitle)}</span>
+                </div>
+                ${targetPoint ? renderGoogleMapsStopButtonHtml(targetPoint.lat, targetPoint.lng, false, false) : ''}
+              </div>
+              <div class="flex items-center justify-between gap-2 text-[11px] flex-wrap pl-0.5">
+                <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(targetText)}</span>
+                ${distM > 0 ? `<span class="text-emerald-700/80 dark:text-emerald-300/80 font-semibold tabular-nums shrink-0">${escapeHtml(distM + 'm')}</span>` : ''}
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="rounded-2xl theme-muted border border-dashed px-3.5 py-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="px-2 py-0.5 rounded-md theme-card border text-[10px] font-extrabold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber))}</span>
+                <span class="text-xs font-extrabold text-slate-700 dark:text-slate-200 truncate">${iconEmoji} ${escapeHtml(titleText)}</span>
+              </div>
+              ${targetPoint ? renderGoogleMapsStopButtonHtml(targetPoint.lat, targetPoint.lng, false, true) : ''}
             </div>
-            ${targetPoint ? renderGoogleMapsStopButtonHtml(targetPoint.lat, targetPoint.lng, false, true) : ''}
-          </div>
-          <div class="flex items-center justify-between gap-2 text-[11px] flex-wrap pl-0.5">
-            <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(targetText)}</span>
-            <span class="text-slate-500 dark:text-slate-400 font-semibold tabular-nums shrink-0">${escapeHtml(t('p2p_walk_duration_dist').replace('{m}', mins).replace('{dist}', distM + 'm'))}</span>
-          </div>
-        </div>`;
+            <div class="flex items-center justify-between gap-2 text-[11px] flex-wrap pl-0.5">
+              <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(targetText)}</span>
+              <span class="text-slate-500 dark:text-slate-400 font-semibold tabular-nums shrink-0">${escapeHtml(t('p2p_walk_duration_dist').replace('{m}', mins).replace('{dist}', distM + 'm'))}</span>
+            </div>
+          </div>`;
+      };
 
       const firstLeg = legs[0];
       const destPlace = state.p2p.dest;
@@ -8667,11 +8797,14 @@
       let stepsHtml = renderWalkStepCard(
         stepNumber++,
         walkStartTitle,
-        t('p2p_walk_to_stop').replace('{stop}', firstLeg ? firstLeg.boardStop.name : ''),
+        opt.walkStart.mins <= 0
+          ? (firstLeg ? firstLeg.boardStop.name : '')
+          : t('p2p_walk_to_stop').replace('{stop}', firstLeg ? firstLeg.boardStop.name : ''),
         opt.walkStart.distM,
         opt.walkStart.mins,
         firstLeg ? firstLeg.boardStop : null,
-        '🚶'
+        '🚶',
+        t('p2p_at_stop_board')
       );
 
       legs.forEach((lg, idx) => {
@@ -8708,11 +8841,14 @@
       stepsHtml += renderWalkStepCard(
         stepNumber++,
         t('p2p_step_walk_dest'),
-        t('p2p_walk_to_dest').replace('{dest}', destPlace ? destPlace.name : ''),
+        opt.walkEnd.mins <= 0
+          ? (destPlace ? destPlace.name : '')
+          : t('p2p_walk_to_dest').replace('{dest}', destPlace ? destPlace.name : ''),
         opt.walkEnd.distM,
         opt.walkEnd.mins,
         destPlace,
-        '🏁'
+        '🏁',
+        t('p2p_at_stop_dest')
       );
 
       return `
