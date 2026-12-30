@@ -6821,6 +6821,8 @@
       return hh * 60 + mm;
     }
 
+    let p2pTimeInputFocused = false;
+
     function setP2pTimeMode(mode) {
       if (!['now', 'depart', 'arrive'].includes(mode)) return;
       state.p2p.timeMode = mode;
@@ -6831,6 +6833,7 @@
         const defaultMins = mode === 'arrive' ? ((minsOfDay + 60) % 1440) : minsOfDay;
         state.p2p.targetTime = formatMinsTo24h(defaultMins);
       }
+      state.p2p.committedTargetTime = state.p2p.targetTime || '';
       if (state.p2p.origin && state.p2p.dest) {
         runP2pSearch();
       } else {
@@ -6842,19 +6845,44 @@
       const n = Math.max(0, Math.min(6, parseInt(val, 10) || 0));
       state.p2p.dayOffset = n;
       if (state.p2p.origin && state.p2p.dest) {
-        runP2pSearch();
+        runP2pSearch({ partialResults: true });
       } else {
         renderPanel({ preserveScroll: false });
       }
     }
 
-    function setP2pTargetTime(val) {
-      if (!val) return;
+    function onP2pTargetTimeFocus() {
+      p2pTimeInputFocused = true;
+    }
+
+    function onP2pTargetTimeDraft(val) {
+      if (!val || parseTimeInputToMins(val) === null) return;
       state.p2p.targetTime = val;
+    }
+
+    function onP2pTargetTimeChange(val, inputEl) {
+      if (!val || parseTimeInputToMins(val) === null) return;
+      state.p2p.targetTime = val;
+      const ua = navigator.userAgent || '';
+      const isAndroid = /Android/i.test(ua);
+      const isIOS = /iP(hone|ad|od)/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const stillEditing = p2pTimeInputFocused || !!(inputEl && document.activeElement === inputEl);
+      // iOS & desktop fire `change` as soon as only the hour changes while the picker is still open;
+      // defer committing until blur/Enter. Android fires `change` once when tapping Set.
+      if (isAndroid || (!isIOS && !stillEditing)) {
+        commitP2pTargetTime(val);
+      }
+    }
+
+    function commitP2pTargetTime(val) {
+      p2pTimeInputFocused = false;
+      const nextVal = (val && parseTimeInputToMins(val) !== null) ? val : state.p2p.targetTime;
+      if (!nextVal || parseTimeInputToMins(nextVal) === null) return;
+      state.p2p.targetTime = nextVal;
+      if (nextVal === state.p2p.committedTargetTime) return;
+      state.p2p.committedTargetTime = nextVal;
       if (state.p2p.origin && state.p2p.dest) {
-        runP2pSearch();
-      } else {
-        renderPanel({ preserveScroll: false });
+        runP2pSearch({ partialResults: true });
       }
     }
 
@@ -6864,6 +6892,7 @@
       state.p2p.timeMode = 'depart';
       state.p2p.dayOffset = hint.dayOffset;
       state.p2p.targetTime = hint.timeStr;
+      state.p2p.committedTargetTime = hint.timeStr;
       runP2pSearch();
     }
 
@@ -7745,12 +7774,15 @@
       return verified;
     }
 
-    async function runP2pSearch() {
+    async function runP2pSearch(opts = {}) {
       const { origin, dest } = state.p2p;
+      state.p2p.committedTargetTime = state.p2p.targetTime || '';
       if (!origin || !dest) {
         state.p2p.options = [];
         state.p2p.noServiceHint = null;
-        renderPanel({ preserveScroll: false });
+        if (!opts.partialResults || !renderP2pResultsOnly()) {
+          renderPanel({ preserveScroll: false });
+        }
         return;
       }
 
@@ -7759,7 +7791,9 @@
       state.p2p.loading = true;
       state.p2p.activeOptionId = null;
       state.p2p.noServiceHint = null;
-      renderPanel({ preserveScroll: false });
+      if (!opts.partialResults || !renderP2pResultsOnly()) {
+        renderPanel({ preserveScroll: false });
+      }
 
       try {
         const timeCtx = getP2pQueryTimeContext();
@@ -7777,13 +7811,17 @@
 
         state.p2p.options = finalOptions;
         state.p2p.loading = false;
-        renderPanel({ preserveScroll: false });
+        if (!renderP2pResultsOnly()) {
+          renderPanel({ preserveScroll: false });
+        }
       } catch (err) {
         console.warn('P2P search error:', err);
         if (state.p2p.searchSeq !== seq) return;
         state.p2p.loading = false;
         state.p2p.options = [];
-        renderPanel({ preserveScroll: false });
+        if (!renderP2pResultsOnly()) {
+          renderPanel({ preserveScroll: false });
+        }
       }
     }
 
@@ -8345,27 +8383,10 @@
       requestAnimationFrame(syncP2pDropdownGeometry);
     }
 
-    function renderPlanTabHtml() {
-      const { origin, dest, sortMode, loading, options, usingDemoTiles, savedPlaces, timeMode, dayOffset, targetTime, noServiceHint } = state.p2p;
-      const home = savedPlaces && savedPlaces.home;
-      const work = savedPlaces && savedPlaces.work;
+    function renderPlanTabBodyHtml(precomputedTimeCtx = null) {
+      const { origin, dest, sortMode, loading, options, usingDemoTiles, timeMode, noServiceHint } = state.p2p;
       const sorted = getSortedP2pOptions();
-      const timeCtx = getP2pQueryTimeContext();
-      const days7 = getNext7LondonDays(timeCtx.nowDate);
-
-      const sortModes = [
-        { id: 'cheapest', lbl: t('p2p_sort_cheapest') },
-        { id: 'fastest', lbl: t('p2p_sort_fastest') },
-        { id: 'fewest', lbl: t('p2p_sort_fewest') },
-        { id: 'direct', lbl: t('p2p_sort_direct') },
-        { id: 'walk', lbl: t('p2p_sort_walk') }
-      ];
-
-      const timeModes = [
-        { id: 'now', lbl: t('p2p_time_mode_now') },
-        { id: 'depart', lbl: t('p2p_time_mode_depart') },
-        { id: 'arrive', lbl: t('p2p_time_mode_arrive') }
-      ];
+      const timeCtx = precomputedTimeCtx || getP2pQueryTimeContext();
 
       let bodyHtml = '';
       if (!origin || !dest) {
@@ -8486,6 +8507,40 @@
           </div>`;
       }
 
+      return bodyHtml;
+    }
+
+    function renderP2pResultsOnly() {
+      const bodyEl = document.getElementById('p2p-results-body');
+      if (bodyEl && state.activeTab === 'plan' && !state.activeRouteId && !state.p2p.activeOptionId) {
+        bodyEl.innerHTML = renderPlanTabBodyHtml();
+        return true;
+      }
+      return false;
+    }
+
+    function renderPlanTabHtml() {
+      const { origin, dest, sortMode, savedPlaces, timeMode, dayOffset, targetTime } = state.p2p;
+      const home = savedPlaces && savedPlaces.home;
+      const work = savedPlaces && savedPlaces.work;
+      const timeCtx = getP2pQueryTimeContext();
+      const days7 = getNext7LondonDays(timeCtx.nowDate);
+
+      const sortModes = [
+        { id: 'cheapest', lbl: t('p2p_sort_cheapest') },
+        { id: 'fastest', lbl: t('p2p_sort_fastest') },
+        { id: 'fewest', lbl: t('p2p_sort_fewest') },
+        { id: 'direct', lbl: t('p2p_sort_direct') },
+        { id: 'walk', lbl: t('p2p_sort_walk') }
+      ];
+
+      const timeModes = [
+        { id: 'now', lbl: t('p2p_time_mode_now') },
+        { id: 'depart', lbl: t('p2p_time_mode_depart') },
+        { id: 'arrive', lbl: t('p2p_time_mode_arrive') }
+      ];
+
+      const bodyHtml = renderPlanTabBodyHtml(timeCtx);
       const showOrigPc = !!(origin && origin.postcode && origin.postcode !== origin.name);
       const showDestPc = !!(dest && dest.postcode && dest.postcode !== dest.name);
       const timeInputVal = parseTimeInputToMins(targetTime) !== null ? targetTime : timeCtx.timeStr;
@@ -8577,7 +8632,12 @@
                         ${escapeHtml(d.isToday ? `${t('tt_today')} (${d.dateLabel})` : `${d.wdShort} (${d.dateLabel})`)}
                       </option>`).join('')}
                   </select>
-                  <input type="time" value="${escapeHtml(timeInputVal)}" onchange="setP2pTargetTime(this.value)"
+                  <input id="p2p-time-input" type="time" value="${escapeHtml(timeInputVal)}"
+                         onfocus="onP2pTargetTimeFocus()"
+                         oninput="onP2pTargetTimeDraft(this.value)"
+                         onchange="onP2pTargetTimeChange(this.value, this)"
+                         onblur="commitP2pTargetTime(this.value)"
+                         onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}"
                          aria-label="Time"
                          class="theme-muted border rounded-lg px-2.5 py-1.5 text-xs font-extrabold tabular-nums text-slate-900 dark:text-white shrink-0 focus:outline-none" />
                   <span class="text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0 hidden sm:inline">${escapeHtml(t('p2p_time_uk_hint'))}</span>
@@ -8598,7 +8658,7 @@
 
           <div id="p2p-dropdown-backdrop" class="hidden absolute inset-0 z-20 bg-slate-950/35 backdrop-blur-[1px]" onclick="closeP2pInlineDropdown()"></div>
 
-          <div data-scroll-area class="flex-1 overflow-y-auto">
+          <div id="p2p-results-body" data-scroll-area class="flex-1 overflow-y-auto">
             ${bodyHtml}
           </div>
         </div>`;
