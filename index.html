@@ -1297,8 +1297,9 @@
         p2p_empty_desc_v2: '支援全英 Postcode、商場、醫院及機場，自動運算直達、1 次或 2 次轉乘，並計出 Bee Network / TfL 60 分鐘免費轉乘與日上限。',
         p2p_gps_chip: '我的位置',
         p2p_not_set_short: '去設定',
+        p2p_add_place_chip: '新增地點',
         p2p_dd_type_hint: '直接輸入英國 Postcode 或地標，即時顯示搜尋結果',
-        p2p_dd_setup_places: '⚙️ 前往設定頁設定「家」或「公司」地址',
+        p2p_dd_setup_places: '⚙️ 前往設定頁新增或管理常用地點',
         p2p_tap_timeline: '拍卡時間線（同一張 Contactless 卡）：',
         p2p_tap_first_hopper: '首程拍卡開啟 60 分鐘 Hopper',
         p2p_tap_free_hopper: '{m} 分鐘內轉車 · Hopper 免費！',
@@ -1306,16 +1307,28 @@
         p2p_tap_new_hopper: '距首程逾 60 分鐘 · 開啟新 60 分鐘 Hopper',
         p2p_tap_daily_cap: '已達同卡當日封頂上限 (Daily Cap) · 免費！',
         p2p_tap_standard: '獨立計費（{scheme}）',
-        p2p_settings_places_title: '常用規劃地點（家 / 公司）',
-        p2p_settings_places_desc: '設定後會直接顯示喺「規劃」頁起終點輸入框，一撳即填（純本機儲存，無需帳號）。',
+        p2p_settings_places_title: '常用規劃地點',
+        p2p_settings_places_desc: '除咗「家」同「公司」，仲可以自訂其他常用地點（如學校、超市、機場），設定後會喺「規劃」頁一撳即填（純本機儲存）。',
         p2p_settings_home_ph: '搜尋「家」嘅英國 Postcode 或地址...',
         p2p_settings_work_ph: '搜尋「公司」嘅英國 Postcode 或地址...',
+        p2p_settings_add_place: '＋ 新增常用地點',
+        p2p_settings_new_place_title: '新增常用地點',
+        p2p_settings_edit_place_title: '編輯常用地點',
+        p2p_settings_label_ph: '地點名稱（例如：學校、超市、機場，可留空）',
+        p2p_settings_custom_ph: '搜尋英國 Postcode 或地址...',
+        p2p_settings_custom_keep_addr_ph: '如需更改地址，搜尋新 Postcode 或地點...',
+        p2p_settings_save_meta: '儲存名稱/圖示',
         p2p_settings_not_set: '尚未設定',
         p2p_settings_change: '更改',
         p2p_settings_clear: '清除',
+        p2p_settings_delete: '刪除',
         p2p_settings_back_plan: '返回「規劃」頁使用 →',
         p2p_settings_cleared: '已清除常用地點',
+        p2p_saved_custom: '已儲存常用地點「{name}」',
+        p2p_deleted_custom: '已刪除常用地點',
         p2p_goto_settings_toast: '請先喺設定頁設定「{slot}」地址',
+        p2p_goto_settings_new_toast: '請喺設定頁新增常用地點',
+        p2p_places_limit_toast: '最多可儲存 12 個自訂常用地點',
         data_notice: '純 OpenStreetMap 開源地圖 ＋ 英國交通部 BODS 真實時間表 ＋ Cloudflare Worker 實時 GPS 中轉。'
       },
       'en-GB': {
@@ -1608,8 +1621,9 @@
         p2p_empty_desc_v2: 'Supports UK postcodes, landmarks & airports with direct, 1-transfer and 2-transfer routing plus Bee Network & TfL Hopper fare caps.',
         p2p_gps_chip: 'My Location',
         p2p_not_set_short: 'Set up',
+        p2p_add_place_chip: 'Add Place',
         p2p_dd_type_hint: 'Type a UK postcode or place name for instant dropdown results',
-        p2p_dd_setup_places: '⚙️ Go to Settings to set up Home / Work addresses',
+        p2p_dd_setup_places: '⚙️ Add or manage saved places in Settings',
         p2p_tap_timeline: 'Contactless Tap Timeline (Same Card):',
         p2p_tap_first_hopper: '1st tap opens 60-min Hopper window',
         p2p_tap_free_hopper: '{m} min elapsed — Free Hopper transfer!',
@@ -1617,16 +1631,28 @@
         p2p_tap_new_hopper: 'Past 60 mins — opens new 60-min Hopper',
         p2p_tap_daily_cap: 'Same-card Daily Cap reached — Free!',
         p2p_tap_standard: 'Standard fare ({scheme})',
-        p2p_settings_places_title: 'Saved Places (Home / Work)',
-        p2p_settings_places_desc: 'Saved addresses appear directly inside the Plan input box for 1-tap entry (stored locally on your device).',
+        p2p_settings_places_title: 'Saved Places',
+        p2p_settings_places_desc: 'Save Home, Work, and custom frequent places (school, gym, airport, etc.) for 1-tap entry in Plan (stored locally on your device).',
         p2p_settings_home_ph: 'Search UK postcode or address for Home...',
         p2p_settings_work_ph: 'Search UK postcode or address for Work...',
+        p2p_settings_add_place: '+ Add Saved Place',
+        p2p_settings_new_place_title: 'New Saved Place',
+        p2p_settings_edit_place_title: 'Edit Saved Place',
+        p2p_settings_label_ph: 'Label (e.g. School, Gym, Airport — optional)',
+        p2p_settings_custom_ph: 'Search UK postcode or address...',
+        p2p_settings_custom_keep_addr_ph: 'Search new postcode or place to update address...',
+        p2p_settings_save_meta: 'Save Label',
         p2p_settings_not_set: 'Not set yet',
         p2p_settings_change: 'Change',
         p2p_settings_clear: 'Clear',
+        p2p_settings_delete: 'Delete',
         p2p_settings_back_plan: 'Back to Plan Tab →',
         p2p_settings_cleared: 'Cleared saved place',
+        p2p_saved_custom: 'Saved place "{name}"',
+        p2p_deleted_custom: 'Deleted saved place',
         p2p_goto_settings_toast: 'Please set your "{slot}" address in Settings first',
+        p2p_goto_settings_new_toast: 'Add your new saved place in Settings',
+        p2p_places_limit_toast: 'Up to 12 custom saved places allowed',
         data_notice: 'Pure OpenStreetMap keyless tiles + DfT BODS real timetables + Cloudflare Worker live SIRI-VM GPS.'
       }
     };
@@ -2320,7 +2346,19 @@
         settingSearchQuery: '',
         settingSearchResults: [],
         settingSearchLoading: false,
-        savedPlaces: loadStorage('ukbus_p2p_places_v1', { home: null, work: null })
+        settingCustomLabel: '',
+        settingCustomIcon: '⭐',
+        savedPlaces: (function initSavedPlaces() {
+          const raw = loadStorage('ukbus_p2p_places_v1', { home: null, work: null, custom: [] });
+          const custom = Array.isArray(raw && raw.custom)
+            ? raw.custom.filter(item => item && typeof item.lat === 'number' && typeof item.lng === 'number' && item.id)
+            : [];
+          return {
+            home: (raw && raw.home && typeof raw.home.lat === 'number') ? raw.home : null,
+            work: (raw && raw.work && typeof raw.work.lat === 'number') ? raw.work : null,
+            custom
+          };
+        })()
       }
     };
 
@@ -6349,18 +6387,51 @@
     /**
      * Settings Tab: Saved Home / Work Addresses Setup (Inline Falling Dropdown)
      */
+    const P2P_CUSTOM_PLACE_ICONS = ['⭐', '🏫', '🛒', '🏥', '✈️', '🚉', '🏋️', '☕', '🛍️', '❤️'];
+    const P2P_MAX_CUSTOM_PLACES = 12;
     let p2pSettingGeoTimer = null;
 
+    function getCustomSavedPlacesList() {
+      if (!state.p2p.savedPlaces || !Array.isArray(state.p2p.savedPlaces.custom)) {
+        state.p2p.savedPlaces = {
+          home: (state.p2p.savedPlaces && state.p2p.savedPlaces.home) || null,
+          work: (state.p2p.savedPlaces && state.p2p.savedPlaces.work) || null,
+          custom: []
+        };
+      }
+      return state.p2p.savedPlaces.custom;
+    }
+
     function startEditP2pSettingSlot(slot) {
+      const customList = getCustomSavedPlacesList();
+      if (slot === '__new__') {
+        if (customList.length >= P2P_MAX_CUSTOM_PLACES) {
+          showToast(t('p2p_places_limit_toast'));
+          return;
+        }
+        state.p2p.settingCustomIcon = '⭐';
+        state.p2p.settingCustomLabel = '';
+      } else if (slot !== 'home' && slot !== 'work') {
+        const existing = customList.find(c => c.id === slot);
+        if (!existing) return;
+        state.p2p.settingCustomIcon = existing.icon || '⭐';
+        state.p2p.settingCustomLabel = existing.label || existing.name || '';
+      }
+
       state.p2p.editingSettingSlot = slot;
       state.p2p.settingSearchQuery = '';
       state.p2p.settingSearchResults = [];
       state.p2p.settingSearchLoading = false;
       renderPanel({ preserveScroll: true });
       setTimeout(() => {
-        const inp = document.getElementById(`p2p-setting-inp-${slot}`);
-        if (inp) inp.focus();
-      }, 40);
+        const focusEl = (slot === '__new__')
+          ? (document.getElementById(`p2p-setting-label-${slot}`) || document.getElementById(`p2p-setting-inp-${slot}`))
+          : document.getElementById(`p2p-setting-inp-${slot}`);
+        if (focusEl) {
+          focusEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          focusEl.focus();
+        }
+      }, 50);
     }
 
     function cancelEditP2pSettingSlot() {
@@ -6368,6 +6439,38 @@
       state.p2p.settingSearchQuery = '';
       state.p2p.settingSearchResults = [];
       state.p2p.settingSearchLoading = false;
+      state.p2p.settingCustomLabel = '';
+      state.p2p.settingCustomIcon = '⭐';
+      renderPanel({ preserveScroll: true });
+    }
+
+    function setP2pCustomPlaceIcon(icon) {
+      state.p2p.settingCustomIcon = icon || '⭐';
+      document.querySelectorAll('[data-p2p-icon-btn]').forEach((btn) => {
+        const active = btn.getAttribute('data-p2p-icon-btn') === state.p2p.settingCustomIcon;
+        btn.className = active
+          ? 'w-8 h-8 rounded-xl accent-bg text-sm flex items-center justify-center shadow-sm active:scale-90 transition shrink-0'
+          : 'w-8 h-8 rounded-xl theme-card border text-sm flex items-center justify-center active:scale-90 transition shrink-0';
+      });
+    }
+
+    function onP2pCustomLabelInput(val) {
+      state.p2p.settingCustomLabel = val;
+    }
+
+    function saveP2pCustomMetaOnly(slotId) {
+      const customList = getCustomSavedPlacesList();
+      const target = customList.find(c => c.id === slotId);
+      if (!target) return;
+      const trimmed = String(state.p2p.settingCustomLabel || '').trim();
+      target.icon = state.p2p.settingCustomIcon || '⭐';
+      target.label = trimmed || target.name;
+      saveP2pPlaces();
+      state.p2p.editingSettingSlot = null;
+      state.p2p.settingSearchQuery = '';
+      state.p2p.settingSearchResults = [];
+      state.p2p.settingSearchLoading = false;
+      showToast(t('p2p_saved_custom').replace('{name}', target.label));
       renderPanel({ preserveScroll: true });
     }
 
@@ -6430,18 +6533,63 @@
     function pickP2pSettingResult(slot, idx) {
       const item = state.p2p.settingSearchResults[idx];
       if (!item) return;
-      state.p2p.savedPlaces[slot] = {
-        name: item.name,
-        postcode: item.postcode || '',
-        lat: item.lat,
-        lng: item.lng
-      };
+
+      if (slot === 'home' || slot === 'work') {
+        state.p2p.savedPlaces[slot] = {
+          name: item.name,
+          postcode: item.postcode || '',
+          lat: item.lat,
+          lng: item.lng
+        };
+        saveP2pPlaces();
+        state.p2p.editingSettingSlot = null;
+        state.p2p.settingSearchQuery = '';
+        state.p2p.settingSearchResults = [];
+        state.p2p.settingSearchLoading = false;
+        showToast(t(slot === 'home' ? 'p2p_saved_home' : 'p2p_saved_work'));
+        renderPanel({ preserveScroll: true });
+        return;
+      }
+
+      const customList = getCustomSavedPlacesList();
+      const customIcon = state.p2p.settingCustomIcon || '⭐';
+      const customLabel = String(state.p2p.settingCustomLabel || '').trim() || item.name;
+
+      if (slot === '__new__') {
+        if (customList.length >= P2P_MAX_CUSTOM_PLACES) {
+          showToast(t('p2p_places_limit_toast'));
+          return;
+        }
+        const newId = `cp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+        customList.push({
+          id: newId,
+          icon: customIcon,
+          label: customLabel,
+          name: item.name,
+          postcode: item.postcode || '',
+          lat: item.lat,
+          lng: item.lng
+        });
+      } else {
+        const existing = customList.find(c => c.id === slot);
+        if (existing) {
+          existing.icon = customIcon;
+          existing.label = customLabel;
+          existing.name = item.name;
+          existing.postcode = item.postcode || '';
+          existing.lat = item.lat;
+          existing.lng = item.lng;
+        }
+      }
+
       saveP2pPlaces();
       state.p2p.editingSettingSlot = null;
       state.p2p.settingSearchQuery = '';
       state.p2p.settingSearchResults = [];
       state.p2p.settingSearchLoading = false;
-      showToast(t(slot === 'home' ? 'p2p_saved_home' : 'p2p_saved_work'));
+      state.p2p.settingCustomLabel = '';
+      state.p2p.settingCustomIcon = '⭐';
+      showToast(t('p2p_saved_custom').replace('{name}', customLabel));
       renderPanel({ preserveScroll: true });
     }
 
@@ -6452,7 +6600,20 @@
       renderPanel({ preserveScroll: true });
     }
 
+    function deleteP2pCustomPlace(id) {
+      const customList = getCustomSavedPlacesList();
+      const next = customList.filter(c => c.id !== id);
+      state.p2p.savedPlaces.custom = next;
+      if (state.p2p.editingSettingSlot === id) {
+        state.p2p.editingSettingSlot = null;
+      }
+      saveP2pPlaces();
+      showToast(t('p2p_deleted_custom'));
+      renderPanel({ preserveScroll: true });
+    }
+
     function renderP2pSettingsPlacesCardHtml() {
+      const customList = getCustomSavedPlacesList();
       const renderSlotRow = (slot, icon, labelKey, phKey) => {
         const val = state.p2p.savedPlaces[slot];
         const editing = state.p2p.editingSettingSlot === slot;
@@ -6474,7 +6635,7 @@
                 ${editing
                   ? `<button type="button" onclick="cancelEditP2pSettingSlot()" class="px-2.5 py-1 rounded-xl theme-card border text-[11px] font-bold text-slate-500 dark:text-slate-300">✕</button>`
                   : `<button type="button" onclick="startEditP2pSettingSlot('${slot}')" class="px-2.5 py-1.5 rounded-xl accent-bg text-[11px] font-bold active:scale-95 transition">${escapeHtml(val ? t('p2p_settings_change') : t('p2p_not_set_short'))}</button>
-                     ${val ? `<button type="button" onclick="clearP2pSettingSlot('${slot}')" class="px-2 py-1.5 rounded-xl theme-card border text-[11px] font-bold text-rose-500 active:scale-95 transition">${escapeHtml(t('p2p_settings_clear'))}</button>` : ''}`
+                     ${val ? `<button type="button" onclick="clearP2pSettingSlot('${slot}')" class="px-2.5 py-1.5 rounded-xl theme-card border text-[11px] font-bold text-rose-500 active:scale-95 transition">${escapeHtml(t('p2p_settings_clear'))}</button>` : ''}`
                 }
               </div>
             </div>
@@ -6492,8 +6653,82 @@
           </div>`;
       };
 
+      const renderCustomEditorFields = (slot, isExisting) => `
+        <div class="space-y-2 pt-1">
+          <div data-region-bar class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            ${P2P_CUSTOM_PLACE_ICONS.map(ic => `
+              <button type="button" data-p2p-icon-btn="${ic}" onclick="setP2pCustomPlaceIcon('${ic}')"
+                      class="${state.p2p.settingCustomIcon === ic
+                        ? 'w-8 h-8 rounded-xl accent-bg text-sm flex items-center justify-center shadow-sm active:scale-90 transition shrink-0'
+                        : 'w-8 h-8 rounded-xl theme-card border text-sm flex items-center justify-center active:scale-90 transition shrink-0'}">${ic}</button>`).join('')}
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="p2p-setting-label-${slot}" type="text" maxlength="24" autocomplete="off"
+                   value="${escapeHtml(state.p2p.settingCustomLabel)}"
+                   oninput="onP2pCustomLabelInput(this.value)"
+                   placeholder="${escapeHtml(t('p2p_settings_label_ph'))}"
+                   class="theme-card accent-focus-ring flex-1 min-w-0 h-10 px-3 rounded-xl border text-xs font-semibold text-slate-900 dark:text-white" />
+            ${isExisting ? `
+              <button type="button" onclick="saveP2pCustomMetaOnly('${slot}')"
+                      class="shrink-0 h-10 px-3 rounded-xl accent-bg text-[11px] font-extrabold active:scale-95 transition">
+                ${escapeHtml(t('p2p_settings_save_meta'))}
+              </button>` : ''}
+          </div>
+          <div class="relative">
+            <input id="p2p-setting-inp-${slot}" type="text" autocomplete="off" spellcheck="false"
+                   value="${escapeHtml(state.p2p.settingSearchQuery)}"
+                   onfocus="this.scrollIntoView({ block: 'center', behavior: 'smooth' }); requestAnimationFrame(syncP2pDropdownGeometry); setTimeout(syncP2pDropdownGeometry, 300)"
+                   oninput="onP2pSettingInput('${slot}', this.value)"
+                   placeholder="${escapeHtml(t(isExisting ? 'p2p_settings_custom_keep_addr_ph' : 'p2p_settings_custom_ph'))}"
+                   class="theme-card accent-focus-ring w-full h-10 px-3 rounded-xl border text-xs font-semibold text-slate-900 dark:text-white" />
+            <div id="p2p-setting-dd-${slot}" class="hidden p2p-dropdown-fall mt-1.5 theme-card rounded-xl border shadow-xl overflow-hidden flex flex-col"></div>
+          </div>
+        </div>`;
+
+      const customRowsHtml = customList.map((cp) => {
+        const editing = state.p2p.editingSettingSlot === cp.id;
+        const displayAddr = cp.name + (cp.postcode && cp.postcode !== cp.name ? ` (${cp.postcode})` : '');
+        return `
+          <div class="theme-muted rounded-2xl border p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-base shrink-0">${escapeHtml(cp.icon || '⭐')}</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(cp.label || cp.name)}</div>
+                  <div class="text-[11px] text-slate-600 dark:text-slate-300 font-semibold truncate mt-0.5">${escapeHtml(displayAddr)}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${editing
+                  ? `<button type="button" onclick="cancelEditP2pSettingSlot()" class="px-2.5 py-1 rounded-xl theme-card border text-[11px] font-bold text-slate-500 dark:text-slate-300">✕</button>`
+                  : `<button type="button" onclick="startEditP2pSettingSlot('${escapeHtml(cp.id)}')" class="px-2.5 py-1.5 rounded-xl accent-bg text-[11px] font-bold active:scale-95 transition">${escapeHtml(t('p2p_settings_change'))}</button>
+                     <button type="button" onclick="deleteP2pCustomPlace('${escapeHtml(cp.id)}')" class="px-2.5 py-1.5 rounded-xl theme-card border text-[11px] font-bold text-rose-500 active:scale-95 transition">${escapeHtml(t('p2p_settings_delete'))}</button>`
+                }
+              </div>
+            </div>
+            ${editing ? renderCustomEditorFields(cp.id, true) : ''}
+          </div>`;
+      }).join('');
+
+      const addingNew = state.p2p.editingSettingSlot === '__new__';
+      const newPlaceSectionHtml = addingNew
+        ? `
+          <div class="accent-soft-bg accent-border rounded-2xl border p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-extrabold accent-text">${escapeHtml(t('p2p_settings_new_place_title'))}</div>
+              <button type="button" onclick="cancelEditP2pSettingSlot()" class="px-2.5 py-1 rounded-xl theme-card border text-[11px] font-bold text-slate-500 dark:text-slate-300">✕</button>
+            </div>
+            ${renderCustomEditorFields('__new__', false)}
+          </div>`
+        : (customList.length < P2P_MAX_CUSTOM_PLACES
+            ? `<button type="button" onclick="startEditP2pSettingSlot('__new__')"
+                       class="theme-muted-btn w-full py-2.5 rounded-2xl border border-dashed accent-border accent-text text-xs font-extrabold active:scale-[0.99] transition">
+                 ${escapeHtml(t('p2p_settings_add_place'))}
+               </button>`
+            : '');
+
       return `
-        <!-- Saved Places for Journey Planner (Home / Work) -->
+        <!-- Saved Places for Journey Planner (Home / Work / Custom) -->
         <div class="theme-card p-4 rounded-2xl border space-y-3">
           <div>
             <div class="text-xs font-extrabold text-slate-800 dark:text-slate-100">${escapeHtml(t('p2p_settings_places_title'))}</div>
@@ -6501,6 +6736,8 @@
           </div>
           ${renderSlotRow('home', '🏠', 'p2p_home_lbl', 'p2p_settings_home_ph')}
           ${renderSlotRow('work', '💼', 'p2p_work_lbl', 'p2p_settings_work_ph')}
+          ${customRowsHtml}
+          ${newPlaceSectionHtml}
           <button type="button" onclick="switchTab('plan')"
                   class="accent-soft-bg accent-border accent-text w-full py-2.5 rounded-xl border text-xs font-extrabold active:scale-[0.99] transition">
             ${escapeHtml(t('p2p_settings_back_plan'))}
@@ -8083,7 +8320,11 @@
 
     function goToSettingsForP2pSlot(slot) {
       closeP2pInlineDropdown(false);
-      showToast(t('p2p_goto_settings_toast').replace('{slot}', t(slot === 'home' ? 'p2p_home_lbl' : 'p2p_work_lbl')));
+      if (slot === '__new__') {
+        showToast(t('p2p_goto_settings_new_toast'));
+      } else {
+        showToast(t('p2p_goto_settings_toast').replace('{slot}', t(slot === 'home' ? 'p2p_home_lbl' : 'p2p_work_lbl')));
+      }
       switchTab('settings');
       startEditP2pSettingSlot(slot);
     }
@@ -8285,13 +8526,29 @@
     }
 
     function tapP2pSavedPlaceChip(slot) {
-      const saved = state.p2p.savedPlaces[slot];
-      if (!saved) {
-        goToSettingsForP2pSlot(slot);
+      const target = state.p2p.activeInputField || (state.p2p.origin ? 'dest' : 'origin');
+      if (slot === 'home' || slot === 'work') {
+        const saved = state.p2p.savedPlaces[slot];
+        if (!saved) {
+          goToSettingsForP2pSlot(slot);
+          return;
+        }
+        applyPlaceToP2pField(target, saved);
         return;
       }
-      const target = state.p2p.activeInputField || (state.p2p.origin ? 'dest' : 'origin');
-      applyPlaceToP2pField(target, saved);
+
+      const customList = getCustomSavedPlacesList();
+      const found = customList.find(c => c.id === slot);
+      if (!found) {
+        goToSettingsForP2pSlot('__new__');
+        return;
+      }
+      applyPlaceToP2pField(target, {
+        name: found.label || found.name,
+        postcode: found.postcode || '',
+        lat: found.lat,
+        lng: found.lng
+      });
     }
 
     function renderP2pInlineDropdownOnly() {
@@ -8332,6 +8589,7 @@
 
       const home = state.p2p.savedPlaces.home;
       const work = state.p2p.savedPlaces.work;
+      const customList = getCustomSavedPlacesList();
       const savedRows = [];
       if (home) {
         savedRows.push(`
@@ -8361,13 +8619,27 @@
             ${work.postcode ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(work.postcode)}</span>` : ''}
           </button>`);
       }
+      for (const cp of customList) {
+        savedRows.push(`
+          <button type="button" onmousedown="event.preventDefault()" onclick="tapP2pSavedPlaceChip('${escapeHtml(cp.id)}')"
+                  class="w-full text-left px-3.5 py-2.5 hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-sm">${escapeHtml(cp.icon || '⭐')}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(cp.label || cp.name)}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(cp.name)}</div>
+              </div>
+            </div>
+            ${cp.postcode ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded theme-muted text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(cp.postcode)}</span>` : ''}
+          </button>`);
+      }
 
-      const setupLink = (!home || !work)
-        ? `<button type="button" onmousedown="event.preventDefault()" onclick="goToSettingsForP2pSlot('${!home ? 'home' : 'work'}')"
-                   class="w-full text-left px-3.5 py-2.5 theme-muted text-[11px] font-bold accent-text hover:underline">
-             ${escapeHtml(t('p2p_dd_setup_places'))}
-           </button>`
-        : '';
+      const setupTarget = !home ? 'home' : (!work ? 'work' : '__new__');
+      const setupLink = `
+        <button type="button" onmousedown="event.preventDefault()" onclick="goToSettingsForP2pSlot('${setupTarget}')"
+                class="w-full text-left px-3.5 py-2.5 theme-muted text-[11px] font-bold accent-text hover:underline">
+          ${escapeHtml(t('p2p_dd_setup_places'))}
+        </button>`;
 
       dd.innerHTML = `
         <div class="p2p-dropdown-scroll flex-1 min-h-0 overflow-y-auto divide-y theme-border">
@@ -8523,6 +8795,7 @@
       const { origin, dest, sortMode, savedPlaces, timeMode, dayOffset, targetTime } = state.p2p;
       const home = savedPlaces && savedPlaces.home;
       const work = savedPlaces && savedPlaces.work;
+      const customList = getCustomSavedPlacesList();
       const timeCtx = getP2pQueryTimeContext();
       const days7 = getNext7LondonDays(timeCtx.nowDate);
 
@@ -8590,7 +8863,7 @@
               <button type="button" onclick="swapP2pOriginDest()" class="theme-muted-btn w-9 h-9 rounded-xl border flex items-center justify-center text-sm font-extrabold accent-text active:scale-90 transition shrink-0">⇅</button>
             </div>
 
-            <!-- Quick-Access Row Inside Input Area: GPS + Home + Work (Configured in Settings) -->
+            <!-- Quick-Access Row Inside Input Area: GPS + Home + Work + Custom Places -->
             <div data-region-bar class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button type="button" onmousedown="event.preventDefault()" onclick="useP2pGpsForInline()"
                       class="shrink-0 px-2.5 py-1 rounded-xl theme-muted border text-[11px] font-bold accent-text flex items-center gap-1 active:scale-95 transition">
@@ -8610,6 +8883,20 @@
                   ? `<span class="text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[92px] truncate">· ${escapeHtml(work.postcode || work.name)}</span>`
                   : `<span class="text-[10px] accent-text font-semibold">(${escapeHtml(t('p2p_not_set_short'))})</span>`}
               </button>
+              ${customList.map(cp => `
+                <button type="button" onmousedown="event.preventDefault()" onclick="tapP2pSavedPlaceChip('${escapeHtml(cp.id)}')"
+                        class="shrink-0 px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1 active:scale-95 transition theme-card text-slate-900 dark:text-white">
+                  <span>${escapeHtml(cp.icon || '⭐')}</span>
+                  <span class="max-w-[96px] truncate">${escapeHtml(cp.label || cp.name)}</span>
+                  ${cp.postcode && cp.postcode !== cp.label
+                    ? `<span class="text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[72px] truncate">· ${escapeHtml(cp.postcode)}</span>`
+                    : ''}
+                </button>`).join('')}
+              ${customList.length < P2P_MAX_CUSTOM_PLACES ? `
+                <button type="button" onmousedown="event.preventDefault()" onclick="goToSettingsForP2pSlot('__new__')"
+                        class="shrink-0 px-2.5 py-1 rounded-xl border border-dashed accent-border theme-muted text-[11px] font-bold accent-text flex items-center gap-1 active:scale-95 transition">
+                  <span>＋</span><span>${escapeHtml(t('p2p_add_place_chip'))}</span>
+                </button>` : ''}
             </div>
 
             <!-- Departure / Arrival Time Mode Selector (UK 7-Day Schedule) -->
