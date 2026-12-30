@@ -39,7 +39,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
         with:
-          fetch-depth: 10
+          fetch-depth: 0
 
       - name: Determine build mode
         id: mode
@@ -131,12 +131,17 @@ jobs:
       - name: Copy latest index.html & stamp PWA version
         run: |
           mkdir -p _site
-          APP_VERSION_BASE="7.0"
-          APP_VER="v${APP_VERSION_BASE}.${GITHUB_RUN_NUMBER}"
-          BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          APP_VERSION_BASE="7.1"
+          UI_COMMIT_BASE=35
+          UI_COMMITS="$(git rev-list --count HEAD -- index.html)"
+          PATCH_NUM=$((UI_COMMITS - UI_COMMIT_BASE))
+          if [ "$PATCH_NUM" -lt 0 ]; then PATCH_NUM=0; fi
+          APP_VER="v${APP_VERSION_BASE}.${PATCH_NUM}"
+          BUILT_AT="$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ -- index.html)"
+          if [ -z "$BUILT_AT" ]; then BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"; fi
           sed -e "s|__APP_VERSION__|${APP_VER}|g" -e "s|__APP_BUILT_AT__|${BUILT_AT}|g" index.html > _site/index.html
           printf '{"version":"%s","builtAt":"%s"}\n' "$APP_VER" "$BUILT_AT" > _site/version.json
-          echo "Stamped PWA version: ${APP_VER} (${BUILT_AT})"
+          echo "Stamped PWA version: ${APP_VER} (${BUILT_AT}, index.html commits=${UI_COMMITS})"
           ls -lh _site/index.html _site/version.json _site/data/routes_summary.json _site/data/prefix_index.json
 
       - name: Upload Pages artifact
