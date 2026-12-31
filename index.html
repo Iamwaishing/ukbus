@@ -47,7 +47,6 @@
       --surface-page: #f3f5fc;
       --surface-card: #ffffff;
       --surface-card-hover: #eaf0fb;
-      --surface-elevated: #ffffff;
       --surface-muted: #e6ebf7;
       --surface-muted-hover: #d9e1f4;
       --surface-border: rgba(79, 95, 145, 0.16);
@@ -89,10 +88,6 @@
     }
     .theme-card-interactive:hover {
       background-color: var(--surface-card-hover);
-    }
-    .theme-elevated {
-      background-color: var(--surface-elevated);
-      border-color: var(--surface-border);
     }
     .theme-muted {
       background-color: var(--surface-muted);
@@ -502,20 +497,20 @@
       <!-- Clean Safe-Area Top Bar (Dedicated Top Cushion for Dynamic Island & Status Bar) -->
       <header id="main-top-bar" class="safe-top-header shrink-0 px-4 flex items-center justify-between gap-2 z-20">
         <div class="flex items-center gap-2.5 min-w-0">
-          <!-- UKBus App Icon (British Crimson + Pin-Bus + Live Signal Waves SVG) -->
-          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15" aria-hidden="true">
-            <svg viewBox="0 0 512 512" class="w-full h-full block">
-              <defs>
-                <linearGradient id="ukbus-hdr-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#E11D2E"/>
-                  <stop offset="55%" stop-color="#C81422"/>
-                  <stop offset="100%" stop-color="#88101A"/>
-                </linearGradient>
-                <radialGradient id="ukbus-hdr-glow" cx="50%" cy="22%" r="65%">
-                  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
-                  <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-                </radialGradient>
-              </defs>
+          <!-- Shared UKBus App Icon SVG Symbol (reused in header, install banner, and PWA guide modal) -->
+          <svg width="0" height="0" class="absolute w-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
+            <defs>
+              <linearGradient id="ukbus-hdr-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#E11D2E"/>
+                <stop offset="55%" stop-color="#C81422"/>
+                <stop offset="100%" stop-color="#88101A"/>
+              </linearGradient>
+              <radialGradient id="ukbus-hdr-glow" cx="50%" cy="22%" r="65%">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <symbol id="ukbus-app-icon" viewBox="0 0 512 512">
               <rect width="512" height="512" fill="url(#ukbus-hdr-bg)"/>
               <rect width="512" height="512" fill="url(#ukbus-hdr-glow)"/>
               <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.62"/>
@@ -533,7 +528,11 @@
               <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
               <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
               <rect x="239" y="287" width="34" height="6" rx="3" fill="#FFFFFF" opacity="0.72"/>
-            </svg>
+            </symbol>
+          </svg>
+          <!-- UKBus App Icon -->
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15" aria-hidden="true">
+            <svg viewBox="0 0 512 512" class="w-full h-full block"><use href="#ukbus-app-icon"/></svg>
           </span>
           <div class="flex items-center gap-1.5 min-w-0">
             <span id="main-header-title" class="text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">UKBus</span>
@@ -564,16 +563,7 @@
               <span class="absolute left-0 top-0 bottom-0 w-1 accent-bg"></span>
 
               <div class="shrink-0 w-9 h-9 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15 ml-0.5" aria-hidden="true">
-                <svg viewBox="0 0 512 512" class="w-full h-full block">
-                  <rect width="512" height="512" fill="#C81422"/>
-                  <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" opacity="0.65"/>
-                  <path d="M212 114 A62 62 0 0 1 300 114" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
-                  <path d="M256 136 C187.5 136 132 191.5 132 260 C132 324 198 392 245 446 C251 453 261 453 267 446 C314 392 380 324 380 260 C380 191.5 324.5 136 256 136 Z" fill="#FFFFFF"/>
-                  <rect x="188" y="182" width="136" height="134" rx="26" fill="#B91C1C"/>
-                  <rect x="202" y="214" width="108" height="52" rx="12" fill="#FFFFFF"/>
-                  <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
-                  <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
-                </svg>
+                <svg viewBox="0 0 512 512" class="w-full h-full block"><use href="#ukbus-app-icon"/></svg>
               </div>
 
               <div class="min-w-0 flex-1">
@@ -733,33 +723,58 @@
     let pendingAppUpdateVersion = null;
     let dismissedAppUpdateVersion = null;
 
+    function createUkFormatter(options) {
+      try {
+        return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...options });
+      } catch {
+        return null;
+      }
+    }
+    const UK_BUILT_AT_FMT = createUkFormatter({
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'short'
+    });
+    const UK_PARTS_FMT = createUkFormatter({
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    const UK_CLOCK_FMT = createUkFormatter({
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    const UK_DATE_FMT = createUkFormatter({
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+
     function formatAppBuiltAt(isoStr) {
       if (!isoStr || isoStr === ('__' + 'APP_BUILT_AT' + '__')) return '';
       const d = new Date(isoStr);
       if (Number.isNaN(d.getTime())) return '';
       const ukPrefix = typeof t === 'function' ? t('app_tz_uk') : 'UK';
-      try {
-        const parts = new Intl.DateTimeFormat('en-GB', {
-          timeZone: 'Europe/London',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-          timeZoneName: 'short'
-        }).formatToParts(d);
-        const map = {};
-        for (const p of parts) map[p.type] = p.value;
-        const hh = map.hour === '24' ? '00' : map.hour;
-        let tz = (map.timeZoneName || 'GMT').trim();
-        if (/GMT\+1|UTC\+1/i.test(tz)) tz = 'BST';
-        else if (/^UTC$/i.test(tz)) tz = 'GMT';
-        return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute} (${ukPrefix} ${tz})`;
-      } catch {
-        const pad = (n) => String(n).padStart(2, '0');
-        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} (${ukPrefix} GMT)`;
+      if (UK_BUILT_AT_FMT) {
+        try {
+          const parts = UK_BUILT_AT_FMT.formatToParts(d);
+          const map = {};
+          for (const p of parts) map[p.type] = p.value;
+          const hh = map.hour === '24' ? '00' : map.hour;
+          let tz = (map.timeZoneName || 'GMT').trim();
+          if (/GMT\+1|UTC\+1/i.test(tz)) tz = 'BST';
+          else if (/^UTC$/i.test(tz)) tz = 'GMT';
+          return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute} (${ukPrefix} ${tz})`;
+        } catch {}
       }
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} (${ukPrefix} GMT)`;
     }
 
     function updateAppUpdateBannerUI() {
@@ -1292,7 +1307,6 @@
         p2p_sched_first_leg_tag: '{day} · 首程開出',
         p2p_scheduled_query_badge: '{mode}：{day} {time}',
         p2p_live_tiles_v2: '全英 BODS+TNDS 格仔 · 支援最多 2 次轉乘',
-        p2p_demo_tiles_v2: '示範格仔模式 · 支援最多 2 次轉乘',
         p2p_empty_title_v2: '輸入起點同終點即可規劃路線',
         p2p_empty_desc_v2: '支援全英 Postcode、商場、醫院及機場，自動運算直達、1 次或 2 次轉乘，並計出 Bee Network / TfL 60 分鐘免費轉乘與日上限。',
         p2p_gps_chip: '我的位置',
@@ -1313,7 +1327,6 @@
         p2p_settings_work_ph: '搜尋「公司」嘅英國 Postcode 或地址...',
         p2p_settings_add_place: '＋ 新增常用地點',
         p2p_settings_new_place_title: '新增常用地點',
-        p2p_settings_edit_place_title: '編輯常用地點',
         p2p_settings_label_ph: '地點名稱（例如：學校、超市、機場，可留空）',
         p2p_settings_custom_ph: '搜尋英國 Postcode 或地址...',
         p2p_settings_custom_keep_addr_ph: '如需更改地址，搜尋新 Postcode 或地點...',
@@ -1616,7 +1629,6 @@
         p2p_sched_first_leg_tag: '{day} · 1st bus',
         p2p_scheduled_query_badge: '{mode}: {day} {time}',
         p2p_live_tiles_v2: 'UK BODS+TNDS Tiles · Up to 2 Transfers',
-        p2p_demo_tiles_v2: 'Demo Tiles · Up to 2 Transfers',
         p2p_empty_title_v2: 'Enter origin & destination to plan your bus trip',
         p2p_empty_desc_v2: 'Supports UK postcodes, landmarks & airports with direct, 1-transfer and 2-transfer routing plus Bee Network & TfL Hopper fare caps.',
         p2p_gps_chip: 'My Location',
@@ -1637,7 +1649,6 @@
         p2p_settings_work_ph: 'Search UK postcode or address for Work...',
         p2p_settings_add_place: '+ Add Saved Place',
         p2p_settings_new_place_title: 'New Saved Place',
-        p2p_settings_edit_place_title: 'Edit Saved Place',
         p2p_settings_label_ph: 'Label (e.g. School, Gym, Airport — optional)',
         p2p_settings_custom_ph: 'Search UK postcode or address...',
         p2p_settings_custom_keep_addr_ph: 'Search new postcode or place to update address...',
@@ -1665,7 +1676,7 @@
         id: 'indigo',
         nameKey: 'palette_indigo',
         light: {
-          page: '#f3f5fc', card: '#ffffff', cardHover: '#eaf0fb', elevated: '#ffffff',
+          page: '#f3f5fc', card: '#ffffff', cardHover: '#eaf0fb',
           muted: '#e6ebf7', mutedHover: '#d9e1f4', border: 'rgba(79, 95, 145, 0.16)',
           header: '#f3f5fc', nav: 'rgba(255, 255, 255, 0.90)',
           numpad: '#e9eef9', key: '#ffffff', keyAction: '#dae2f4',
@@ -1676,7 +1687,7 @@
           accentRing: 'rgba(79, 70, 229, 0.56)', accentShadow: 'rgba(79, 70, 229, 0.25)'
         },
         dark: {
-          page: '#0b1020', card: '#131b32', cardHover: '#1a2544', elevated: '#1b2645',
+          page: '#0b1020', card: '#131b32', cardHover: '#1a2544',
           muted: '#17203a', mutedHover: '#212d4f', border: 'rgba(148, 163, 214, 0.15)',
           header: '#0b1020', nav: 'rgba(15, 22, 42, 0.92)',
           numpad: '#090e1c', key: '#192340', keyAction: '#233054',
@@ -1691,7 +1702,7 @@
         id: 'amber',
         nameKey: 'palette_amber',
         light: {
-          page: '#fdf8eb', card: '#fffdf7', cardHover: '#f9efd6', elevated: '#ffffff',
+          page: '#fdf8eb', card: '#fffdf7', cardHover: '#f9efd6',
           muted: '#f5ebd1', mutedHover: '#ecddb8', border: 'rgba(161, 120, 42, 0.18)',
           header: '#fdf8eb', nav: 'rgba(255, 252, 244, 0.92)',
           numpad: '#f6edd5', key: '#fffdf7', keyAction: '#ebdcb6',
@@ -1702,7 +1713,7 @@
           accentRing: 'rgba(202, 138, 4, 0.62)', accentShadow: 'rgba(202, 138, 4, 0.24)'
         },
         dark: {
-          page: '#17130a', card: '#231d10', cardHover: '#2e2615', elevated: '#312817',
+          page: '#17130a', card: '#231d10', cardHover: '#2e2615',
           muted: '#292213', mutedHover: '#362d1a', border: 'rgba(250, 204, 21, 0.15)',
           header: '#17130a', nav: 'rgba(29, 24, 13, 0.92)',
           numpad: '#120f08', key: '#2a2213', keyAction: '#3a301c',
@@ -1717,7 +1728,7 @@
         id: 'sky',
         nameKey: 'palette_sky',
         light: {
-          page: '#eff7fd', card: '#ffffff', cardHover: '#e3f1fb', elevated: '#ffffff',
+          page: '#eff7fd', card: '#ffffff', cardHover: '#e3f1fb',
           muted: '#e0effa', mutedHover: '#cfe6f7', border: 'rgba(14, 116, 176, 0.16)',
           header: '#eff7fd', nav: 'rgba(252, 254, 255, 0.90)',
           numpad: '#e3f0fa', key: '#ffffff', keyAction: '#cfe4f5',
@@ -1728,7 +1739,7 @@
           accentRing: 'rgba(2, 132, 199, 0.56)', accentShadow: 'rgba(2, 132, 199, 0.24)'
         },
         dark: {
-          page: '#071522', card: '#0f2236', cardHover: '#152f4a', elevated: '#173350',
+          page: '#071522', card: '#0f2236', cardHover: '#152f4a',
           muted: '#12283f', mutedHover: '#1b3857', border: 'rgba(125, 211, 252, 0.15)',
           header: '#071522', nav: 'rgba(11, 27, 43, 0.92)',
           numpad: '#06111c', key: '#132b42', keyAction: '#1c3b59',
@@ -1743,7 +1754,7 @@
         id: 'green',
         nameKey: 'palette_green',
         light: {
-          page: '#eff9f3', card: '#ffffff', cardHover: '#e1f3e9', elevated: '#ffffff',
+          page: '#eff9f3', card: '#ffffff', cardHover: '#e1f3e9',
           muted: '#dff1e7', mutedHover: '#cde8da', border: 'rgba(16, 120, 82, 0.16)',
           header: '#eff9f3', nav: 'rgba(252, 255, 253, 0.90)',
           numpad: '#e2f2e9', key: '#ffffff', keyAction: '#cde6d8',
@@ -1754,7 +1765,7 @@
           accentRing: 'rgba(5, 150, 105, 0.56)', accentShadow: 'rgba(5, 150, 105, 0.24)'
         },
         dark: {
-          page: '#071813', card: '#0f2720', cardHover: '#16362c', elevated: '#183a30',
+          page: '#071813', card: '#0f2720', cardHover: '#16362c',
           muted: '#122e26', mutedHover: '#1c4036', border: 'rgba(110, 231, 183, 0.15)',
           header: '#071813', nav: 'rgba(11, 31, 25, 0.92)',
           numpad: '#06130f', key: '#143129', keyAction: '#1e453a',
@@ -1769,7 +1780,7 @@
         id: 'rose',
         nameKey: 'palette_rose',
         light: {
-          page: '#fdf3f4', card: '#ffffff', cardHover: '#fae4e7', elevated: '#ffffff',
+          page: '#fdf3f4', card: '#ffffff', cardHover: '#fae4e7',
           muted: '#f8e2e5', mutedHover: '#f3cfd4', border: 'rgba(185, 45, 65, 0.16)',
           header: '#fdf3f4', nav: 'rgba(255, 252, 252, 0.90)',
           numpad: '#f9e5e8', key: '#ffffff', keyAction: '#f2d0d6',
@@ -1780,7 +1791,7 @@
           accentRing: 'rgba(220, 38, 38, 0.55)', accentShadow: 'rgba(220, 38, 38, 0.24)'
         },
         dark: {
-          page: '#1b0c10', card: '#2a141a', cardHover: '#381b23', elevated: '#3c1e26',
+          page: '#1b0c10', card: '#2a141a', cardHover: '#381b23',
           muted: '#31171f', mutedHover: '#42202a', border: 'rgba(252, 165, 165, 0.15)',
           header: '#1b0c10', nav: 'rgba(34, 15, 21, 0.92)',
           numpad: '#15090d', key: '#331921', keyAction: '#47232e',
@@ -1795,7 +1806,7 @@
         id: 'violet',
         nameKey: 'palette_violet',
         light: {
-          page: '#f6f2fd', card: '#ffffff', cardHover: '#ede4fb', elevated: '#ffffff',
+          page: '#f6f2fd', card: '#ffffff', cardHover: '#ede4fb',
           muted: '#eae1fa', mutedHover: '#dcd0f6', border: 'rgba(116, 72, 195, 0.16)',
           header: '#f6f2fd', nav: 'rgba(253, 252, 255, 0.90)',
           numpad: '#ede5fa', key: '#ffffff', keyAction: '#ded2f5',
@@ -1806,7 +1817,7 @@
           accentRing: 'rgba(124, 58, 237, 0.56)', accentShadow: 'rgba(124, 58, 237, 0.24)'
         },
         dark: {
-          page: '#130c21', card: '#1f1534', cardHover: '#2b1d47', elevated: '#2e204c',
+          page: '#130c21', card: '#1f1534', cardHover: '#2b1d47',
           muted: '#25193d', mutedHover: '#332354', border: 'rgba(196, 181, 253, 0.15)',
           header: '#130c21', nav: 'rgba(24, 16, 42, 0.92)',
           numpad: '#0f091a', key: '#271b40', keyAction: '#372659',
@@ -1821,7 +1832,7 @@
         id: 'mono',
         nameKey: 'palette_mono',
         light: {
-          page: '#f4f4f6', card: '#ffffff', cardHover: '#eaeaee', elevated: '#ffffff',
+          page: '#f4f4f6', card: '#ffffff', cardHover: '#eaeaee',
           muted: '#e6e6ea', mutedHover: '#dadae0', border: 'rgba(24, 24, 27, 0.12)',
           header: '#f4f4f6', nav: 'rgba(255, 255, 255, 0.92)',
           numpad: '#e9e9ed', key: '#ffffff', keyAction: '#dcdce2',
@@ -1832,7 +1843,7 @@
           accentRing: 'rgba(24, 24, 27, 0.52)', accentShadow: 'rgba(24, 24, 27, 0.20)'
         },
         dark: {
-          page: '#000000', card: '#141417', cardHover: '#1f1f24', elevated: '#222227',
+          page: '#000000', card: '#141417', cardHover: '#1f1f24',
           muted: '#1a1a1f', mutedHover: '#27272e', border: 'rgba(255, 255, 255, 0.12)',
           header: '#000000', nav: 'rgba(10, 10, 12, 0.92)',
           numpad: '#09090b', key: '#1c1c21', keyAction: '#2b2b33',
@@ -1865,7 +1876,6 @@
       root.setProperty('--surface-page', p.page);
       root.setProperty('--surface-card', p.card);
       root.setProperty('--surface-card-hover', p.cardHover);
-      root.setProperty('--surface-elevated', p.elevated);
       root.setProperty('--surface-muted', p.muted);
       root.setProperty('--surface-muted-hover', p.mutedHover);
       root.setProperty('--surface-border', p.border);
@@ -1892,224 +1902,7 @@
     }
 
     /**
-     * 5. BUILT-IN FALLBACK UK ROUTES (Used automatically in local preview when ./data/ is absent)
-     */
-    const FALLBACK_UK_ROUTES = [
-      {
-        id: 'gm-534', number: '534', region: 'manchester', subregion: 'bolton',
-        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Oldhams Estate Terminus', via: 'Market Place, Halliwell, Astley Bridge, Broad O\'th Lane', headwayMins: 15,
-            stops: [
-              { id: 'gm534-0-1', name: 'Bolton Interchange', indicator: 'Stand C', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'gm534-0-2', name: 'Bolton Market Place / Bridge St', indicator: 'Stop GG', lat: 53.5795, lng: -2.4293, offsetMins: 2 },
-              { id: 'gm534-0-3', name: 'Higher Bridge St / Prince St', indicator: 'Northbound', lat: 53.5836, lng: -2.4310, offsetMins: 4 },
-              { id: 'gm534-0-4', name: 'Halliwell, Blackburn Rd / Prospect St', indicator: 'Northbound', lat: 53.5877, lng: -2.4322, offsetMins: 5 },
-              { id: 'gm534-0-5', name: 'Halliwell, Blackburn Rd / Old Rd', indicator: 'Northbound', lat: 53.5944, lng: -2.4337, offsetMins: 8 },
-              { id: 'gm534-0-6', name: 'Astley Bridge, Nell Street', indicator: 'Stop H', lat: 53.5982, lng: -2.4342, offsetMins: 9 },
-              { id: 'gm534-0-7', name: 'Astley Bridge, The Pineapple', indicator: 'Stop C', lat: 53.6009, lng: -2.4352, offsetMins: 10 },
-              { id: 'gm534-0-8', name: 'Astley Bridge, Broad O\'th Lane', indicator: 'opp Logan St', lat: 53.6054, lng: -2.4398, offsetMins: 11 },
-              { id: 'gm534-0-9', name: 'Oldhams Estate, Athlone Ave', indicator: 'nr Mackenzie St', lat: 53.6085, lng: -2.4445, offsetMins: 13 },
-              { id: 'gm534-0-10', name: 'Oldhams Estate Terminus (Selkirk Rd)', indicator: 'Terminus', lat: 53.6112, lng: -2.4468, offsetMins: 14 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange', via: 'Astley Bridge, Halliwell, Knowsley St, Bolton Market', headwayMins: 15,
-            stops: [
-              { id: 'gm534-1-1', name: 'Oldhams Estate Terminus (Selkirk Rd)', indicator: 'Terminus', lat: 53.6112, lng: -2.4468, offsetMins: 0 },
-              { id: 'gm534-1-2', name: 'Oldhams Estate, Athlone Ave', indicator: 'adj Mackenzie St', lat: 53.6085, lng: -2.4445, offsetMins: 2 },
-              { id: 'gm534-1-3', name: 'Astley Bridge, Broad O\'th Lane', indicator: 'nr Logan St', lat: 53.6054, lng: -2.4398, offsetMins: 4 },
-              { id: 'gm534-1-4', name: 'Astley Bridge, The Pineapple', indicator: 'Stop E', lat: 53.6006, lng: -2.4347, offsetMins: 5 },
-              { id: 'gm534-1-5', name: 'Astley Bridge, Nell Street', indicator: 'Stop J', lat: 53.5980, lng: -2.4340, offsetMins: 6 },
-              { id: 'gm534-1-6', name: 'Halliwell, Blackburn Rd / Prospect St', indicator: 'Southbound', lat: 53.5877, lng: -2.4322, offsetMins: 9 },
-              { id: 'gm534-1-7', name: 'Bolton, Knowsley St / Market Place', indicator: 'Stop D', lat: 53.5789, lng: -2.4302, offsetMins: 12 },
-              { id: 'gm534-1-8', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 15 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'gm-575', number: '575', region: 'manchester', subregion: 'bolton',
-        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Wigan Bus Station', via: 'Bolton School, Heaton, Lostock, Horwich, Blackrod', headwayMins: 15, shortWorking: 'Horwich (The Crown)',
-            stops: [
-              { id: 'gm575-0-1', name: 'Bolton Interchange', indicator: 'Stand L', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'gm575-0-2', name: 'Bolton, Deansgate / Crown St', indicator: 'Westbound', lat: 53.5784, lng: -2.4315, offsetMins: 3 },
-              { id: 'gm575-0-3', name: 'Gilnow Park, Bolton School', indicator: 'Westbound', lat: 53.5806, lng: -2.4526, offsetMins: 9 },
-              { id: 'gm575-0-4', name: 'Heaton, Chorley New Rd / Albert Rd', indicator: 'Westbound', lat: 53.5812, lng: -2.4660, offsetMins: 13 },
-              { id: 'gm575-0-5', name: 'Lostock, Bolton Golf Club', indicator: 'Westbound', lat: 53.5834, lng: -2.5050, offsetMins: 21 },
-              { id: 'gm575-0-6', name: 'Horwich, The Crown', indicator: 'Stop C', lat: 53.5942, lng: -2.5446, offsetMins: 30 },
-              { id: 'gm575-0-7', name: 'Blackrod Rail Station', indicator: 'Stop B', lat: 53.5880, lng: -2.5730, offsetMins: 36 },
-              { id: 'gm575-0-8', name: 'Wigan Bus Station', indicator: 'Stand Q', lat: 53.5476, lng: -2.6334, offsetMins: 60 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange', via: 'Blackrod, Horwich, Lostock, Heaton', headwayMins: 15,
-            stops: [
-              { id: 'gm575-1-1', name: 'Wigan Bus Station', indicator: 'Stand Q', lat: 53.5476, lng: -2.6334, offsetMins: 0 },
-              { id: 'gm575-1-2', name: 'Blackrod Rail Station', indicator: 'Stop A', lat: 53.5880, lng: -2.5730, offsetMins: 24 },
-              { id: 'gm575-1-3', name: 'Horwich, The Crown', indicator: 'Stop D', lat: 53.5942, lng: -2.5446, offsetMins: 30 },
-              { id: 'gm575-1-4', name: 'Heaton, Chorley New Rd / Albert Rd', indicator: 'Eastbound', lat: 53.5812, lng: -2.4660, offsetMins: 47 },
-              { id: 'gm575-1-5', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 60 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'gm-582', number: '582', region: 'manchester', subregion: 'bolton',
-        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Leigh Bus Station', via: 'University of Bolton, Daubhill, Over Hulton, Atherton', headwayMins: 10,
-            stops: [
-              { id: 'gm582-0-1', name: 'Bolton Interchange', indicator: 'Stand R', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'gm582-0-2', name: 'University of Bolton / Derby St', indicator: 'Southbound', lat: 53.5724, lng: -2.4368, offsetMins: 3 },
-              { id: 'gm582-0-3', name: 'Daubhill, St Helens Rd', indicator: 'Southbound', lat: 53.5637, lng: -2.4526, offsetMins: 9 },
-              { id: 'gm582-0-4', name: 'Hulton Lane Ends', indicator: 'Stop F', lat: 53.5542, lng: -2.4673, offsetMins: 14 },
-              { id: 'gm582-0-5', name: 'Atherton Market Street', indicator: 'Stop C', lat: 53.5245, lng: -2.4936, offsetMins: 28 },
-              { id: 'gm582-0-6', name: 'Leigh Bus Station', indicator: 'Stand D', lat: 53.4968, lng: -2.5178, offsetMins: 38 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange', via: 'Atherton, Over Hulton, Daubhill', headwayMins: 10,
-            stops: [
-              { id: 'gm582-1-1', name: 'Leigh Bus Station', indicator: 'Stand D', lat: 53.4968, lng: -2.5178, offsetMins: 0 },
-              { id: 'gm582-1-2', name: 'Atherton Market Street', indicator: 'Stop A', lat: 53.5245, lng: -2.4936, offsetMins: 10 },
-              { id: 'gm582-1-3', name: 'Hulton Lane Ends', indicator: 'Stop A', lat: 53.5542, lng: -2.4673, offsetMins: 24 },
-              { id: 'gm582-1-4', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 38 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'gm-501', number: '501', region: 'manchester', subregion: 'bolton',
-        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Johnson Fold Estate', via: 'Royal Bolton Hospital, Great Lever, Bolton, Doffcocker', headwayMins: 12,
-            stops: [
-              { id: 'gm501-0-1', name: 'Farnworth Bus Station', indicator: 'Stand A', lat: 53.5453, lng: -2.3991, offsetMins: 0 },
-              { id: 'gm501-0-2', name: 'Royal Bolton Hospital', indicator: 'Stop C', lat: 53.5546, lng: -2.4192, offsetMins: 11 },
-              { id: 'gm501-0-3', name: 'Bolton Interchange', indicator: 'Stand J', lat: 53.5734, lng: -2.4266, offsetMins: 24 },
-              { id: 'gm501-0-4', name: 'Doffcocker, Church Rd', indicator: 'Westbound', lat: 53.5877, lng: -2.4614, offsetMins: 38 },
-              { id: 'gm501-0-5', name: 'Johnson Fold Estate Terminus', indicator: 'Terminus', lat: 53.5924, lng: -2.4748, offsetMins: 43 }
-            ]
-          },
-          {
-            headsign: 'Farnworth Bus Station', via: 'Doffcocker, Bolton, Royal Bolton Hospital', headwayMins: 12,
-            stops: [
-              { id: 'gm501-1-1', name: 'Johnson Fold Estate Terminus', indicator: 'Terminus', lat: 53.5924, lng: -2.4748, offsetMins: 0 },
-              { id: 'gm501-1-2', name: 'Bolton Interchange', indicator: 'Stand K', lat: 53.5734, lng: -2.4266, offsetMins: 19 },
-              { id: 'gm501-1-3', name: 'Royal Bolton Hospital', indicator: 'Stop D', lat: 53.5546, lng: -2.4192, offsetMins: 32 },
-              { id: 'gm501-1-4', name: 'Farnworth Bus Station', indicator: 'Arrival', lat: 53.5453, lng: -2.3991, offsetMins: 43 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'sc-125', number: '125', region: 'manchester', subregion: 'bolton',
-        operator: 'Stagecoach Merseyside & South Lancs', color: '#0284C7', textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Preston Bus Station', via: 'Doffcocker, Horwich, Chorley, Bamber Bridge', headwayMins: 15, shortWorking: 'Chorley Interchange',
-            stops: [
-              { id: 'sc125-0-1', name: 'Bolton Interchange', indicator: 'Stand D', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'sc125-0-2', name: 'Doffcocker, Chorley Old Rd', indicator: 'Westbound', lat: 53.5892, lng: -2.4638, offsetMins: 11 },
-              { id: 'sc125-0-3', name: 'Horwich, Church St', indicator: 'Westbound', lat: 53.6001, lng: -2.5432, offsetMins: 24 },
-              { id: 'sc125-0-4', name: 'Chorley Interchange', indicator: 'Stand E', lat: 53.6531, lng: -2.6274, offsetMins: 42 },
-              { id: 'sc125-0-5', name: 'Preston Bus Station', indicator: 'Stand 29', lat: 53.7616, lng: -2.6967, offsetMins: 78 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange', via: 'Chorley, Horwich, Doffcocker', headwayMins: 15,
-            stops: [
-              { id: 'sc125-1-1', name: 'Preston Bus Station', indicator: 'Stand 29', lat: 53.7616, lng: -2.6967, offsetMins: 0 },
-              { id: 'sc125-1-2', name: 'Chorley Interchange', indicator: 'Stand N', lat: 53.6531, lng: -2.6274, offsetMins: 36 },
-              { id: 'sc125-1-3', name: 'Horwich, Church St', indicator: 'Eastbound', lat: 53.6001, lng: -2.5432, offsetMins: 54 },
-              { id: 'sc125-1-4', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 78 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'td-1', number: '1', region: 'manchester', subregion: 'bolton',
-        operator: 'The Blackburn Bus Company (Transdev)', color: '#DC2626', textColor: '#FFFFFF',
-        directions: [
-          {
-            headsign: 'Blackburn Bus Station', via: 'Astley Bridge, Eagley, Egerton, Darwen', headwayMins: 20, shortWorking: 'Darwen Town Centre',
-            stops: [
-              { id: 'td1-0-1', name: 'Bolton Interchange', indicator: 'Stand B', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'td1-0-2', name: 'Astley Bridge, The Pineapple', indicator: 'Stop D', lat: 53.6006, lng: -2.4347, offsetMins: 12 },
-              { id: 'td1-0-3', name: 'Egerton, Cross Guns Inn', indicator: 'Northbound', lat: 53.6273, lng: -2.4384, offsetMins: 22 },
-              { id: 'td1-0-4', name: 'Darwen Town Centre', indicator: 'Stand 1', lat: 53.6978, lng: -2.4694, offsetMins: 35 },
-              { id: 'td1-0-5', name: 'Blackburn Bus Station', indicator: 'Stand 7', lat: 53.7495, lng: -2.4810, offsetMins: 56 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange', via: 'Darwen, Egerton, Astley Bridge', headwayMins: 20,
-            stops: [
-              { id: 'td1-1-1', name: 'Blackburn Bus Station', indicator: 'Stand 7', lat: 53.7495, lng: -2.4810, offsetMins: 0 },
-              { id: 'td1-1-2', name: 'Darwen Town Centre', indicator: 'Stand 1', lat: 53.6978, lng: -2.4694, offsetMins: 21 },
-              { id: 'td1-1-3', name: 'Astley Bridge, The Pineapple', indicator: 'Stop E', lat: 53.6006, lng: -2.4347, offsetMins: 44 },
-              { id: 'td1-1-4', name: 'Bolton Interchange', indicator: 'Arrival', lat: 53.5734, lng: -2.4266, offsetMins: 56 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'gm-36', number: '36', region: 'manchester', subregion: 'bolton',
-        operator: 'Bee Network (Go North West)', color: '#FFCC00', textColor: '#111827',
-        directions: [
-          {
-            headsign: 'Manchester Piccadilly Gardens', via: 'Farnworth, Walkden, Swinton, Pendleton, Salford Central', headwayMins: 15,
-            stops: [
-              { id: 'gm36-0-1', name: 'Bolton Interchange', indicator: 'Stand G', lat: 53.5734, lng: -2.4266, offsetMins: 0 },
-              { id: 'gm36-0-2', name: 'Farnworth Bus Station', indicator: 'Stand B', lat: 53.5453, lng: -2.3991, offsetMins: 14 },
-              { id: 'gm36-0-3', name: 'Walkden Town Centre', indicator: 'Stop C', lat: 53.5245, lng: -2.3994, offsetMins: 22 },
-              { id: 'gm36-0-4', name: 'Salford Crescent Station', indicator: 'Stop B', lat: 53.4875, lng: -2.2755, offsetMins: 43 },
-              { id: 'gm36-0-5', name: 'Piccadilly Gardens', indicator: 'Stand M', lat: 53.4809, lng: -2.2370, offsetMins: 56 }
-            ]
-          },
-          {
-            headsign: 'Bolton Interchange', via: 'Salford Crescent, Swinton, Walkden, Farnworth', headwayMins: 15,
-            stops: [
-              { id: 'gm36-1-1', name: 'Piccadilly Gardens', indicator: 'Stand M', lat: 53.4809, lng: -2.2370, offsetMins: 0 },
-              { id: 'gm36-1-2', name: 'Salford Crescent Station', indicator: 'Stop A', lat: 53.4878, lng: -2.2762, offsetMins: 13 },
-              { id: 'gm36-1-3', name: 'Farnworth Bus Station', indicator: 'Stand D', lat: 53.5456, lng: -2.3995, offsetMins: 42 },
-              { id: 'gm36-1-4', name: 'Bolton Interchange', indicator: 'Stand A', lat: 53.5734, lng: -2.4266, offsetMins: 56 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'ldn-8', number: '8', region: 'london', operator: 'Transport for London', color: '#DC241F', textColor: '#FFFFFF', tflLineId: '8',
-        directions: [
-          {
-            headsign: 'Tottenham Court Road', via: 'Bethnal Green, Liverpool Street, Bank, Holborn', headwayMins: 7,
-            stops: [
-              { id: 'ldn8-0-1', name: 'Bow Church Station', indicator: 'Stop M', lat: 51.5276, lng: -0.0207, offsetMins: 0 },
-              { id: 'ldn8-0-2', name: 'Liverpool Street Station', indicator: 'Stop L', lat: 51.5178, lng: -0.0823, offsetMins: 21 },
-              { id: 'ldn8-0-3', name: 'Bank Station', indicator: 'Stop E', lat: 51.5136, lng: -0.0886, offsetMins: 26 },
-              { id: 'ldn8-0-4', name: 'Tottenham Court Road Station', indicator: 'Stop C', lat: 51.5165, lng: -0.1310, offsetMins: 43 }
-            ]
-          },
-          {
-            headsign: 'Bow Church', via: 'Bank, Liverpool Street, Bethnal Green', headwayMins: 7,
-            stops: [
-              { id: 'ldn8-1-1', name: 'Tottenham Court Road Station', indicator: 'Stop X', lat: 51.5165, lng: -0.1310, offsetMins: 0 },
-              { id: 'ldn8-1-2', name: 'Bank Station', indicator: 'Stop F', lat: 51.5134, lng: -0.0882, offsetMins: 17 },
-              { id: 'ldn8-1-3', name: 'Bow Church Station', indicator: 'Stop L', lat: 51.5276, lng: -0.0207, offsetMins: 43 }
-            ]
-          }
-        ]
-      }
-    ];
-
-    /**
-     * 6. SMART ROUTE PREFIX INDEX ENGINE (Trie-based O(1) Lookup)
+     * 5. SMART ROUTE PREFIX INDEX ENGINE (Trie-based O(1) Lookup)
      */
     const RoutePrefixIndex = (function createRoutePrefixIndex() {
       let triesByScope = {};
@@ -2188,14 +1981,14 @@
         return totalIndexedCount;
       }
 
-      build(FALLBACK_UK_ROUTES);
+      build([]);
 
       return { build, getNextValidChars, getLetterKeysForScope, getCount };
     })();
     window.UKBusPrefixIndex = RoutePrefixIndex;
 
     /**
-     * 7. APPLICATION STATE & HUMAN-READABLE FORMATTERS
+     * 6. APPLICATION STATE & HUMAN-READABLE FORMATTERS
      */
     const DEFAULT_PREFS = {
       lang: 'zh-HK',
@@ -2226,31 +2019,6 @@
       }
     }
 
-    function buildSummaryFromFallback(routes) {
-      return routes.map(r => {
-        const allStops = r.directions.flatMap(d => d.stops || []);
-        let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-        allStops.forEach(s => {
-          if (s.lat < minLat) minLat = s.lat;
-          if (s.lat > maxLat) maxLat = s.lat;
-          if (s.lng < minLng) minLng = s.lng;
-          if (s.lng > maxLng) maxLng = s.lng;
-        });
-        return {
-          id: r.id,
-          number: r.number,
-          region: r.region,
-          subregion: r.subregion || '',
-          operator: r.operator,
-          color: r.color,
-          textColor: r.textColor,
-          out: r.directions[0] ? r.directions[0].headsign : '',
-          in: r.directions[1] ? r.directions[1].headsign : '',
-          bbox: allStops.length ? [minLat, minLng, maxLat, maxLng] : null
-        };
-      });
-    }
-
     /**
      * Build O(1) lookup Maps for route number and route ID to avoid O(N*M) scans
      * when matching nearby live GPS vehicles against all UK routes.
@@ -2273,11 +2041,6 @@
       return { byNumber, byId };
     }
 
-    const initialDetailsCache = {};
-    FALLBACK_UK_ROUTES.forEach(r => { initialDetailsCache[r.id] = r; });
-    const initialSummary = buildSummaryFromFallback(FALLBACK_UK_ROUTES);
-    const initialIndexes = buildRouteLookupIndexes(initialSummary);
-
     const state = {
       prefs: loadStorage('ukbus_prefs_v2', DEFAULT_PREFS),
       savedStops: loadArrayStorage('ukbus_saved_v2'),
@@ -2299,12 +2062,12 @@
 
       bodsConnected: false,
       bodsMeta: null,
-      bodsRoutesSummary: initialSummary,
-      routesByNumber: initialIndexes.byNumber,
-      routeSummaryById: initialIndexes.byId,
-      routeDetailsCache: initialDetailsCache,
+      bodsRoutesSummary: [],
+      routesByNumber: new Map(),
+      routeSummaryById: new Map(),
+      routeDetailsCache: {},
       savedPrefetching: {},
-      availableRegions: ['all', 'bolton', 'manchester', 'london'],
+      availableRegions: ['all'],
 
       liveVehiclesByRoute: {},
       nearbyLiveVehicles: [],
@@ -2333,7 +2096,6 @@
         noServiceHint: null,
         searchSeq: 0,
         loading: false,
-        usingDemoTiles: false,
         options: [],
         activeOptionId: null,
         expandedLegs: {},
@@ -3039,23 +2801,6 @@
       }
     }
 
-    async function tryFetchTfLLive(route) {
-      if (!route || !route.tflLineId) return;
-      try {
-        const res = await fetch(`https://api.tfl.gov.uk/Line/${encodeURIComponent(route.tflLineId)}/Arrivals`);
-        if (!res.ok) return;
-        const arrivals = await res.json();
-        if (Array.isArray(arrivals) && arrivals.length > 0) {
-          state.tflLiveCache[route.id] = { fetchedAt: Date.now(), items: arrivals };
-          if (state.activeRouteId === route.id) {
-            renderPanel({ preserveScroll: true });
-          }
-        }
-      } catch {
-        // Optional TfL live sync failed silently
-      }
-    }
-
     function startRouteLivePolling(route) {
       stopRouteLivePolling();
       fetchLiveBusesForRoute(route, true);
@@ -3076,31 +2821,20 @@
     /**
      * 9. REAL BODS TIMETABLE & LIVE GPS ETA ENGINE (Europe/London Timezone)
      */
-    function getLondonTimeParts(date = new Date()) {
-      try {
-        const fmt = new Intl.DateTimeFormat('en-GB', {
-          timeZone: 'Europe/London',
-          weekday: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false
-        });
-        const parts = {};
-        fmt.formatToParts(date).forEach(p => { parts[p.type] = p.value; });
-        const wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-        const wd = wdMap[parts.weekday] !== undefined ? wdMap[parts.weekday] : date.getDay();
-        const hour = parseInt(parts.hour, 10) % 24;
-        const minute = parseInt(parts.minute, 10);
-        return { wd, minsOfDay: hour * 60 + minute };
-      } catch {
-        return { wd: date.getDay(), minsOfDay: date.getHours() * 60 + date.getMinutes() };
-      }
-    }
+    const UK_WD_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-    function dayKeyForWeekday(wd) {
-      if (wd === 6) return 'sat';
-      if (wd === 0) return 'sun';
-      return 'wk';
+    function getLondonTimeParts(date = new Date()) {
+      if (UK_PARTS_FMT) {
+        try {
+          const parts = {};
+          UK_PARTS_FMT.formatToParts(date).forEach(p => { parts[p.type] = p.value; });
+          const wd = UK_WD_MAP[parts.weekday] !== undefined ? UK_WD_MAP[parts.weekday] : date.getDay();
+          const hour = parseInt(parts.hour, 10) % 24;
+          const minute = parseInt(parts.minute, 10);
+          return { wd, minsOfDay: hour * 60 + minute };
+        } catch {}
+      }
+      return { wd: date.getDay(), minsOfDay: date.getHours() * 60 + date.getMinutes() };
     }
 
     // Convert JS getDay() (0=Sun, 1=Mon..6=Sat) to Python weekday() (0=Mon..6=Sun)
@@ -3133,18 +2867,14 @@
     }
 
     function formatClockTime(date) {
-      try {
-        return new Intl.DateTimeFormat('en-GB', {
-          timeZone: 'Europe/London',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false
-        }).format(date);
-      } catch {
-        const hh = String(date.getHours()).padStart(2, '0');
-        const mm = String(date.getMinutes()).padStart(2, '0');
-        return `${hh}:${mm}`;
+      if (UK_CLOCK_FMT) {
+        try {
+          return UK_CLOCK_FMT.format(date);
+        } catch {}
       }
+      const hh = String(date.getHours()).padStart(2, '0');
+      const mm = String(date.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
     }
 
     function formatMetaDate(dateStr) {
@@ -3501,58 +3231,6 @@
             }
           }
         }
-      } else if (dir.sched && (Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun))) {
-        const offsetMins = stop.offsetMins || 0;
-        const todayKey = dayKeyForWeekday(wd);
-        const todayArr = Array.isArray(dir.sched[todayKey]) ? dir.sched[todayKey] : [];
-        hasTodayService = todayArr.length > 0;
-
-        for (const depM of todayArr) {
-          const stopM = depM + offsetMins;
-          const diff = stopM - minsOfDay;
-          if (diff >= -1) {
-            const safeDiff = Math.max(0, diff);
-            schedList.push({
-              mins: safeDiff,
-              arrivalDate: new Date(now.getTime() + safeDiff * 60000),
-              isLive: false,
-              vehicleRef: '',
-              shortDest: ''
-            });
-          }
-        }
-        schedList.sort((a, b) => a.mins - b.mins);
-
-        if (schedList.length === 0 && liveList.length === 0) {
-          for (let offset = 1; offset <= 7; offset++) {
-            const nextJsWd = (wd + offset) % 7;
-            const arr = Array.isArray(dir.sched[dayKeyForWeekday(nextJsWd)]) ? dir.sched[dayKeyForWeekday(nextJsWd)] : [];
-            if (arr.length > 0) {
-              const earliest = Math.min(...arr) + offsetMins;
-              nextFirstBus = `${formatPyWeekdayShort(jsWdToPyWd(nextJsWd))} ${formatMinsTo24h(earliest)}`;
-              break;
-            }
-          }
-        }
-      } else {
-        // Local demo fallback headway schedule
-        hasTodayService = true;
-        const headway = dir.headwayMins || 15;
-        const offsetMins = stop.offsetMins || 0;
-        for (let depM = 330; depM <= 1410; depM += headway) {
-          const stopM = depM + offsetMins;
-          const diff = stopM - minsOfDay;
-          if (diff >= 0) {
-            schedList.push({
-              mins: diff,
-              arrivalDate: new Date(now.getTime() + diff * 60000),
-              isLive: false,
-              vehicleRef: '',
-              shortDest: ''
-            });
-            if (schedList.length >= 4) break;
-          }
-        }
       }
 
       // Merge live GPS and scheduled departures without duplicating the same bus
@@ -3576,23 +3254,18 @@
     }
 
     function getLondonTodayDateParts(now = new Date()) {
-      try {
-        const fmt = new Intl.DateTimeFormat('en-GB', {
-          timeZone: 'Europe/London',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit'
-        });
-        const parts = {};
-        fmt.formatToParts(now).forEach(p => { parts[p.type] = p.value; });
-        return {
-          year: parseInt(parts.year, 10),
-          month: parseInt(parts.month, 10),
-          day: parseInt(parts.day, 10)
-        };
-      } catch {
-        return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+      if (UK_DATE_FMT) {
+        try {
+          const parts = {};
+          UK_DATE_FMT.formatToParts(now).forEach(p => { parts[p.type] = p.value; });
+          return {
+            year: parseInt(parts.year, 10),
+            month: parseInt(parts.month, 10),
+            day: parseInt(parts.day, 10)
+          };
+        } catch {}
       }
+      return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
     }
 
     function getNext7LondonDays(now = new Date()) {
@@ -3618,52 +3291,27 @@
     }
 
     /**
-     * Extract all scheduled departures for a given stop on a specific weekday (pyWd 0=Mon..6=Sun).
-     * Supports v2 per-stop `stop.t`, legacy `dir.sched`, and local demo fallback headway.
+     * Extract all scheduled departures for a given stop on a specific weekday (pyWd 0=Mon..6=Sun)
+     * from per-stop 7-day schedules (`stop.t`).
      */
     function getStopDayScheduleEntries(route, dirIdx, stop, pyWd, jsWd) {
-      if (!route || !route.directions || !route.directions[dirIdx] || !stop) return [];
+      if (!route || !route.directions || !route.directions[dirIdx] || !stop || !Array.isArray(stop.t)) return [];
       const dir = route.directions[dirIdx];
       const results = [];
-
-      if (Array.isArray(stop.t)) {
-        const bit = 1 << pyWd;
-        const shortDests = Array.isArray(dir.shortDests) ? dir.shortDests : [];
-        const seen = new Set();
-        for (const entry of stop.t) {
-          if ((entry[1] & bit) === 0) continue;
-          const mins = entry[0];
-          const shortDest = (entry.length >= 3 && shortDests[entry[2]]) ? shortDests[entry[2]] : '';
-          const k = `${mins}__${shortDest}`;
-          if (!seen.has(k)) {
-            seen.add(k);
-            results.push({ mins, shortDest });
-          }
+      const bit = 1 << pyWd;
+      const shortDests = Array.isArray(dir.shortDests) ? dir.shortDests : [];
+      const seen = new Set();
+      for (const entry of stop.t) {
+        if ((entry[1] & bit) === 0) continue;
+        const mins = entry[0];
+        const shortDest = (entry.length >= 3 && shortDests[entry[2]]) ? shortDests[entry[2]] : '';
+        const k = `${mins}__${shortDest}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          results.push({ mins, shortDest });
         }
-        results.sort((a, b) => a.mins - b.mins || (a.shortDest ? 1 : 0) - (b.shortDest ? 1 : 0));
-        return results;
       }
-
-      const offsetMins = stop.offsetMins || 0;
-      if (dir.sched && (Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun))) {
-        const list = Array.isArray(dir.sched[dayKeyForWeekday(jsWd)]) ? dir.sched[dayKeyForWeekday(jsWd)] : [];
-        const seen = new Set();
-        for (const depM of list) {
-          const mins = depM + offsetMins;
-          if (!seen.has(mins)) {
-            seen.add(mins);
-            results.push({ mins, shortDest: '' });
-          }
-        }
-        results.sort((a, b) => a.mins - b.mins);
-        return results;
-      }
-
-      // Demo fallback headway generation when static BODS data is not present
-      const headway = dir.headwayMins || 15;
-      for (let depM = 330; depM <= 1410; depM += headway) {
-        results.push({ mins: depM + offsetMins, shortDest: '' });
-      }
+      results.sort((a, b) => a.mins - b.mins || (a.shortDest ? 1 : 0) - (b.shortDest ? 1 : 0));
       return results;
     }
 
@@ -4570,16 +4218,7 @@
 
       const iconSvg = `
         <span class="w-10 h-10 rounded-xl overflow-hidden shadow-sm shrink-0 ring-1 ring-black/10 dark:ring-white/15">
-          <svg viewBox="0 0 512 512" class="w-full h-full block">
-            <rect width="512" height="512" fill="#C81422"/>
-            <path d="M184 86 A100 100 0 0 1 328 86" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" opacity="0.65"/>
-            <path d="M212 114 A62 62 0 0 1 300 114" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
-            <path d="M256 136 C187.5 136 132 191.5 132 260 C132 324 198 392 245 446 C251 453 261 453 267 446 C314 392 380 324 380 260 C380 191.5 324.5 136 256 136 Z" fill="#FFFFFF"/>
-            <rect x="188" y="182" width="136" height="134" rx="26" fill="#B91C1C"/>
-            <rect x="202" y="214" width="108" height="52" rx="12" fill="#FFFFFF"/>
-            <circle cx="216" cy="290" r="10" fill="#FEF08A"/>
-            <circle cx="296" cy="290" r="10" fill="#FEF08A"/>
-          </svg>
+          <svg viewBox="0 0 512 512" class="w-full h-full block"><use href="#ukbus-app-icon"/></svg>
         </span>`;
 
       if (isIosDevice()) {
@@ -6745,79 +6384,25 @@
         </div>`;
     }
 
-    function inferFallbackFareScheme(route) {
-      if (route.fareScheme) return route.fareScheme;
-      const op = String(route.operator || '').toLowerCase();
-      if (op.includes('bee network') || op.includes('go north west') || op.includes('diamond bus north west')) return 'bee';
-      if (op.includes('transport for london') || op.includes('tfl')) return 'tfl';
-      if (op.includes('lothian')) return 'lothian';
-      return 'eng_cap';
-    }
-
-    function buildDemoP2pTileFromFallback() {
-      const ops = [];
-      const op2i = {};
-      const stops = [];
-      const sid2i = {};
-      const routes = [];
-
-      for (const r of FALLBACK_UK_ROUTES) {
-        const opName = r.operator || 'UK Bus';
-        let opIdx = op2i[opName];
-        if (opIdx === undefined) {
-          opIdx = ops.length;
-          ops.push(opName);
-          op2i[opName] = opIdx;
-        }
-        const scheme = inferFallbackFareScheme(r);
-        (r.directions || []).forEach((dir, dirIdx) => {
-          const pts = [];
-          (dir.stops || []).forEach(st => {
-            let sIdx = sid2i[st.id];
-            if (sIdx === undefined) {
-              sIdx = stops.length;
-              stops.push([st.id, st.name, st.indicator || '', st.lat, st.lng]);
-              sid2i[st.id] = sIdx;
-            }
-            pts.push(sIdx, st.offsetMins || 0);
-          });
-          if (pts.length >= 4) {
-            routes.push([
-              r.id, dirIdx, r.number, dir.headsign || '', opIdx,
-              r.color || '#4F46E5', r.textColor || '#FFFFFF',
-              scheme, 127, 330, 1410, dir.headwayMins || 15, pts
-            ]);
-          }
-        });
-      }
-      return { v: 1, t: 'demo', ops, s: stops, r: routes };
-    }
-
     async function ensureP2pGridMeta() {
       if (state.p2p.gridMeta) return state.p2p.gridMeta;
       try {
         const res = await fetch(`${BODS_CONFIG.dataBaseUrl}/p2p/grid_meta.json`, { cache: 'no-cache' });
-        if (!res.ok) throw new Error('No P2P tiles yet');
+        if (!res.ok) return null;
         const meta = await res.json();
         if (meta && Array.isArray(meta.tiles) && meta.tiles.length > 0) {
           state.p2p.gridMeta = { ...meta, tileSet: new Set(meta.tiles) };
-          state.p2p.usingDemoTiles = false;
           return state.p2p.gridMeta;
         }
       } catch {
-        // Fallback to built-in demo tiles
+        // P2P spatial tiles unavailable on this host
       }
-      state.p2p.usingDemoTiles = true;
-      state.p2p.gridMeta = { v: 1, demo: true, latStep: 0.25, lngStep: 0.40, tileSet: new Set(['demo']) };
-      state.p2p.tilesCache.demo = buildDemoP2pTileFromFallback();
-      return state.p2p.gridMeta;
+      return null;
     }
 
     async function loadP2pTilesForJourney(orig, dest) {
       const meta = await ensureP2pGridMeta();
-      if (meta.demo) {
-        return [state.p2p.tilesCache.demo];
-      }
+      if (!meta) return [];
 
       const latStep = meta.latStep || 0.25;
       const lngStep = meta.lngStep || 0.40;
@@ -7793,25 +7378,6 @@
             pushEntry(depM - 1440, false, '', shortDest);
           }
         }
-      } else if (dir.sched && (Array.isArray(dir.sched.wk) || Array.isArray(dir.sched.sat) || Array.isArray(dir.sched.sun))) {
-        const offsetMins = stop.offsetMins || 0;
-        const todayArr = Array.isArray(dir.sched[dayKeyForWeekday(timeCtx.jsWd)]) ? dir.sched[dayKeyForWeekday(timeCtx.jsWd)] : [];
-        for (const depM of todayArr) {
-          pushEntry(depM + offsetMins, false, '', '');
-        }
-        const yestJsWd = (timeCtx.jsWd + 6) % 7;
-        const yestArr = Array.isArray(dir.sched[dayKeyForWeekday(yestJsWd)]) ? dir.sched[dayKeyForWeekday(yestJsWd)] : [];
-        for (const depM of yestArr) {
-          if (depM + offsetMins >= 1440) {
-            pushEntry(depM + offsetMins - 1440, false, '', '');
-          }
-        }
-      } else {
-        const headway = dir.headwayMins || 15;
-        const offsetMins = stop.offsetMins || 0;
-        for (let depM = 330; depM <= 1410; depM += headway) {
-          pushEntry(depM + offsetMins, false, '', '');
-        }
       }
 
       // Deduplicate scheduled trips that coincide within 3 mins of a live GPS vehicle
@@ -8656,7 +8222,7 @@
     }
 
     function renderPlanTabBodyHtml(precomputedTimeCtx = null) {
-      const { origin, dest, sortMode, loading, options, usingDemoTiles, timeMode, noServiceHint } = state.p2p;
+      const { origin, dest, sortMode, loading, options, timeMode, noServiceHint } = state.p2p;
       const sorted = getSortedP2pOptions();
       const timeCtx = precomputedTimeCtx || getP2pQueryTimeContext();
 
@@ -8763,7 +8329,7 @@
         }).join('');
 
         const modeBannerLeft = timeMode === 'now'
-          ? t(usingDemoTiles ? 'p2p_demo_tiles_v2' : 'p2p_live_tiles_v2')
+          ? t('p2p_live_tiles_v2')
           : t('p2p_scheduled_query_badge')
               .replace('{mode}', t(timeMode === 'depart' ? 'p2p_time_mode_depart' : 'p2p_time_mode_arrive'))
               .replace('{day}', timeCtx.dayLabel)

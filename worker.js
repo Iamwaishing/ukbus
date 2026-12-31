@@ -80,16 +80,30 @@ export default {
   }
 };
 
+const SIRI_BLOCK_RE = /<VehicleActivity>([\s\S]*?)<\/VehicleActivity>/g;
+const SIRI_TAG_RES = {
+  Latitude: /<Latitude[^>]*>([^<]+)<\/Latitude>/,
+  Longitude: /<Longitude[^>]*>([^<]+)<\/Longitude>/,
+  VehicleRef: /<VehicleRef[^>]*>([^<]+)<\/VehicleRef>/,
+  PublishedLineName: /<PublishedLineName[^>]*>([^<]+)<\/PublishedLineName>/,
+  LineRef: /<LineRef[^>]*>([^<]+)<\/LineRef>/,
+  OperatorRef: /<OperatorRef[^>]*>([^<]+)<\/OperatorRef>/,
+  DestinationName: /<DestinationName[^>]*>([^<]+)<\/DestinationName>/,
+  DirectionRef: /<DirectionRef[^>]*>([^<]+)<\/DirectionRef>/,
+  Bearing: /<Bearing[^>]*>([^<]+)<\/Bearing>/,
+  RecordedAtTime: /<RecordedAtTime[^>]*>([^<]+)<\/RecordedAtTime>/
+};
+
 function parseSiriVmXml(xml) {
   const results = [];
-  const blockRegex = /<VehicleActivity>([\s\S]*?)<\/VehicleActivity>/g;
   const tagVal = (str, tag) => {
-    const m = str.match(new RegExp(`<${tag}[^>]*>([^<]+)<\\/${tag}>`));
+    const m = str.match(SIRI_TAG_RES[tag]);
     return m ? m[1].trim() : "";
   };
 
+  SIRI_BLOCK_RE.lastIndex = 0;
   let match;
-  while ((match = blockRegex.exec(xml)) !== null) {
+  while ((match = SIRI_BLOCK_RE.exec(xml)) !== null) {
     const block = match[1];
     const lat = parseFloat(tagVal(block, "Latitude"));
     const lng = parseFloat(tagVal(block, "Longitude"));
