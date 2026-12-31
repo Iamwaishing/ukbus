@@ -803,7 +803,40 @@
       showToast(t('update_banner_dismissed'));
     }
 
-    function applyPendingAppUpdate(explicitVer = null) {
+    function getCleanAppBaseUrl() {
+      const u = new URL(window.location.href);
+      u.searchParams.delete('v');
+      return u.toString();
+    }
+
+    async function refreshRootHtmlCache(expectedVer = null) {
+      if (!window.location.protocol.startsWith('http')) return false;
+      const cleanUrl = getCleanAppBaseUrl();
+      const indexUrl = new URL('./index.html', cleanUrl).toString();
+      const fetchOne = async (url) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        try {
+          const res = await fetch(url, { cache: 'reload', signal: controller.signal });
+          if (!res.ok) return '';
+          return await res.text();
+        } catch {
+          return '';
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      const [rootHtml, indexHtml] = await Promise.all([
+        fetchOne(cleanUrl),
+        indexUrl !== cleanUrl ? fetchOne(indexUrl) : Promise.resolve('')
+      ]);
+
+      if (!expectedVer) return !!rootHtml;
+      return rootHtml.includes(`'${expectedVer}'`) || rootHtml.includes(expectedVer) || indexHtml.includes(expectedVer);
+    }
+
+    async function applyPendingAppUpdate(explicitVer = null) {
       const targetVer = explicitVer || pendingAppUpdateVersion;
       if (!targetVer) return;
       const now = Date.now();
@@ -812,12 +845,38 @@
         sessionStorage.setItem('ukbus_reloaded_at', String(now));
       } catch {}
       showToast(t('toast_update_found'));
-      const nextUrl = new URL(window.location.href);
+
+      const cleanUrl = getCleanAppBaseUrl();
+      const rootHasTarget = await refreshRootHtmlCache(targetVer);
+      if (rootHasTarget) {
+        if (window.location.href === cleanUrl) {
+          window.location.reload();
+        } else {
+          window.location.replace(cleanUrl);
+        }
+        return;
+      }
+
+      const nextUrl = new URL(cleanUrl);
       nextUrl.searchParams.set('v', targetVer);
-      setTimeout(() => {
-        window.location.replace(nextUrl.toString());
-      }, 300);
+      window.location.replace(nextUrl.toString());
     }
+
+    // If booted via a ?v=... fallback URL, clean the URL and refresh the root HTTP cache in background
+    (function syncCleanUrlAfterUpdate() {
+      try {
+        if (!window.location.protocol.startsWith('http')) return;
+        const u = new URL(window.location.href);
+        if (!u.searchParams.has('v')) return;
+        const cleanUrl = getCleanAppBaseUrl();
+        try {
+          window.history.replaceState(null, '', cleanUrl);
+        } catch {}
+        setTimeout(() => {
+          refreshRootHtmlCache(IS_STAMPED_BUILD ? APP_VERSION : null).catch(() => {});
+        }, 1500);
+      } catch {}
+    })();
 
     /**
      * Check ./version.json (bypassing cache) with 60s passive throttle.
