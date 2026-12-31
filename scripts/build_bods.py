@@ -103,6 +103,9 @@ TXC_STOPPOINTS_CLOSE_RE = re.compile(rb"</(?:[A-Za-z0-9_]+:)?StopPoints>")
 TXC_STOP_REF_RE = re.compile(
     rb"<(?:[A-Za-z0-9_]+:)?(?:StopPointRef|AtcoCode)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:StopPointRef|AtcoCode)>"
 )
+TXC_OP_RE = re.compile(
+    rb"<(?:[A-Za-z0-9_]+:)?(?:TradingName|OperatorShortName|OperatorNameOnLicence)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:TradingName|OperatorShortName|OperatorNameOnLicence)>"
+)
 
 
 def log(msg):
@@ -737,14 +740,25 @@ def fill_missing_times(seq_times):
 def align_subpattern_to_main(sub_seq, main_seq):
     """
     Check whether sub_seq is an ordered subsequence of main_seq (i.e. a short
-    working or mid-route start on the exact same corridor). Returns mapping of
-    sub_idx -> main_idx if aligned, or None if it detours off the main route.
+    working or mid-route start on the exact same corridor). Prefers an exact
+    contiguous slice match first (critical for lollipop/circular routes where a
+    return leg shares stops with the outbound leg), then falls back to greedy
+    ordered subsequence matching. Returns mapping of sub_idx -> main_idx or None.
     """
-    if len(sub_seq) > len(main_seq):
+    s_len = len(sub_seq)
+    m_len = len(main_seq)
+    if s_len == 0 or s_len > m_len:
         return None
+
+    # 1. Exact contiguous slice match first (prevents e.g. (B, A) on (A, B, C, D, B, A) matching [1, 5] instead of [4, 5])
+    first_sid = sub_seq[0]
+    for start in range(m_len - s_len + 1):
+        if main_seq[start] == first_sid and main_seq[start : start + s_len] == sub_seq:
+            return list(range(start, start + s_len))
+
+    # 2. Ordered subsequence match (handles express / limited-stop trips)
     mapping = []
     pos = 0
-    m_len = len(main_seq)
     for sid in sub_seq:
         found = -1
         for j in range(pos, m_len):
@@ -871,7 +885,7 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
     """
     Given pattern_map: {stop_idx_tuple: {"headsign": str, "trips": [(times_list, mask), ...], "runs": int}},
     select the primary corridor pattern, absorb exact subsequences (mid-route starts &
-    short workings) into it, and preserve up to 3 genuine detour variants.
+    short workings) into it, and preserve up to 5 genuine detour variants.
     """
     if not pattern_map:
         return None, []
@@ -894,6 +908,11 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
                 main_set = set(main_seq)
                 break
 
+    # Precompute ordered stop positions in main_seq (circular-safe: keeps all occurrences)
+    main_positions = defaultdict(list)
+    for idx, s in enumerate(main_seq):
+        main_positions[s].append(idx)
+
     main_trips = []
     remaining = []
 
@@ -911,19 +930,27 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
                 main_trips.append((sub_map, times_list, mask, seq[-1]))
             continue
 
-        # Near-identical corridor (>=85% stops in main_set): fold shared stops into main
+        # Near-identical corridor (at most 1 minor off-main stop, e.g. bay/stand diff, and >=90% overlap):
+        # fold shared stops into main; any detour serving >=2 distinct off-main stops stays a variant.
         overlap = sum(1 for s in seq if s in main_set)
-        if len(seq) >= 2 and (overlap / len(seq)) >= 0.85:
-            main_pos = {s: idx for idx, s in enumerate(main_seq)}
+        distinct_off_main = sum(1 for s in seq if s not in main_set)
+        if len(seq) >= 2 and distinct_off_main <= 1 and (overlap / len(seq)) >= 0.90:
             matched_pos = []
             matched_sub_indices = []
             last_p = -1
             for s_i, s in enumerate(seq):
-                p = main_pos.get(s)
-                if p is not None and p > last_p:
-                    matched_pos.append(p)
+                pos_list = main_positions.get(s)
+                if not pos_list:
+                    continue
+                chosen_p = None
+                for p in pos_list:
+                    if p > last_p:
+                        chosen_p = p
+                        break
+                if chosen_p is not None:
+                    matched_pos.append(chosen_p)
                     matched_sub_indices.append(s_i)
-                    last_p = p
+                    last_p = chosen_p
             if len(matched_pos) >= 2:
                 for times_list, mask in info["trips"]:
                     sub_times = [times_list[k] for k in matched_sub_indices]
@@ -938,13 +965,13 @@ def cluster_direction_patterns(dir_id, pattern_map, stops_list):
     if not main_dir:
         return None, []
 
-    # Group remaining genuine detour patterns into up to 3 special variants
+    # Group remaining genuine detour patterns into up to 5 special variants
     variants_out = []
     remaining.sort(key=lambda x: (x[1]["runs"], len(x[0])), reverse=True)
     used_var_seqs = []
 
     for seq, info in remaining:
-        if len(variants_out) >= 3:
+        if len(variants_out) >= 5:
             break
         if any(align_subpattern_to_main(seq, prev_seq) is not None for prev_seq in used_var_seqs):
             continue
@@ -1161,16 +1188,20 @@ def write_route_artifacts(
     bods_line_stops=None,
     stop_id_to_idx=None,
     p2p_collector=None,
+    written_routes_by_line=None,
 ):
     """
     Write individual route JSON and register in route_summaries, prefix_index_records,
-    bods_line_stops for deduplication, and p2p_collector for spatial tile export.
+    bods_line_stops for deduplication, p2p_collector for spatial tile export,
+    and written_routes_by_line for joint-operator TNDS merging.
     """
     all_dirs = main_dirs + var_dirs
     if not all_dirs:
         return False
 
     all_coords = []
+    route_stop_ids = set()
+    route_dow_mask = 0
     min_lat, max_lat = 90.0, -90.0
     min_lng, max_lng = 180.0, -180.0
     norm_ln = normalize_line_key(number)
@@ -1181,6 +1212,9 @@ def write_route_artifacts(
             lat = st["lat"]
             lng = st["lng"]
             all_coords.append((lat, lng))
+            route_stop_ids.add(st["id"])
+            for ent in st.get("t") or ():
+                route_dow_mask |= ent[1]
             if lat < min_lat:
                 min_lat = lat
             if lat > max_lat:
@@ -1215,6 +1249,8 @@ def write_route_artifacts(
         suffix += 1
     used_clean_ids.add(clean_id)
 
+    _disambiguate_circular_headsigns(main_dirs)
+
     route_obj = {
         "id": clean_id,
         "number": number,
@@ -1232,9 +1268,12 @@ def write_route_artifacts(
     with open(ROUTES_DIR / f"{clean_id}.json", "w", encoding="utf-8") as f:
         json.dump(route_obj, f, ensure_ascii=False, separators=(",", ":"))
 
-    # Collect compact main directions for UK-wide P2P spatial tiles
+    # Collect compact main directions + active special variants for UK-wide P2P spatial tiles
     if p2p_collector is not None and stop_id_to_idx is not None:
-        for dir_idx, d_obj in enumerate(main_dirs):
+        for dir_idx, d_obj in enumerate(all_dirs):
+            dm, first_m, last_m, hw = extract_p2p_schedule_stats(d_obj)
+            if d_obj.get("isVariant") and dm == 0:
+                continue
             pts = []
             for st in d_obj.get("stops", []):
                 s_idx = stop_id_to_idx.get(st["id"])
@@ -1242,7 +1281,6 @@ def write_route_artifacts(
                     pts.append(s_idx)
                     pts.append(int(st.get("offsetMins", 0)))
             if len(pts) >= 4:
-                dm, first_m, last_m, hw = extract_p2p_schedule_stats(d_obj)
                 p2p_collector.append((
                     clean_id,
                     dir_idx,
@@ -1267,6 +1305,7 @@ def write_route_artifacts(
     out_v = sum(1 for v in var_dirs if v.get("dirId") == out_dir_id) if out_dir_id is not None else 0
     in_v = sum(1 for v in var_dirs if v.get("dirId") == in_dir_id) if in_dir_id is not None else 0
 
+    summary_idx = len(route_summaries)
     route_summaries.append({
         "id": clean_id,
         "number": number,
@@ -1288,6 +1327,566 @@ def write_route_artifacts(
         "region": region,
         "subregion": subregion,
     })
+
+    if written_routes_by_line is not None and norm_ln:
+        op_keys = {normalize_operator_key(p) for p in str(operator or "").split(" / ") if p.strip()}
+        op_keys.discard("")
+        written_routes_by_line[norm_ln].append({
+            "clean_id": clean_id,
+            "source": source_prefix,
+            "summary_idx": summary_idx,
+            "number": number,
+            "operator": operator,
+            "op_keys": op_keys,
+            "stops": route_stop_ids,
+            "dow_mask": route_dow_mask & 0x7F,
+            "bg": bg,
+            "fg": fg,
+            "fare_scheme": fare_scheme,
+        })
+
+    return True
+
+
+def _disambiguate_circular_headsigns(main_dirs):
+    """
+    When a two-way circular route (e.g. clockwise + anticlockwise) has identical
+    terminus headsigns for dir0 and dir1, append '(via <stop>)' using the first
+    distinguishing interior stop so both directions remain distinct in search & header UI.
+    """
+    if len(main_dirs) < 2:
+        return
+    h0 = (main_dirs[0].get("headsign") or "").strip()
+    h1 = (main_dirs[1].get("headsign") or "").strip()
+    if not h0 or not h1 or h0.lower() != h1.lower():
+        return
+    h_low = h0.lower()
+
+    v0 = (main_dirs[0].get("via") or "").strip()
+    v1 = (main_dirs[1].get("via") or "").strip()
+    if not (v0 and v1 and v0.lower() != v1.lower() and v0.lower() != h_low and v1.lower() != h_low):
+        v0 = v1 = ""
+        s0 = main_dirs[0].get("stops") or []
+        s1 = main_dirs[1].get("stops") or []
+        min_len = min(len(s0), len(s1))
+        if min_len >= 3:
+            # Prefer early/quarter/third/mid interior positions first, then any interior stop
+            cand_indices = []
+            for idx in (min_len // 4, min_len // 3, min_len // 2):
+                if 1 <= idx <= min_len - 2 and idx not in cand_indices:
+                    cand_indices.append(idx)
+            for idx in range(1, min_len - 1):
+                if idx not in cand_indices:
+                    cand_indices.append(idx)
+            for idx in cand_indices:
+                n0 = (s0[idx].get("name") or "").strip()
+                n1 = (s1[idx].get("name") or "").strip()
+                if n0 and n1 and n0.lower() != n1.lower() and n0.lower() != h_low and n1.lower() != h_low:
+                    v0, v1 = n0, n1
+                    break
+
+    if v0 and v1 and v0.lower() != v1.lower():
+        if f"via {v0}".lower() not in h0.lower():
+            main_dirs[0]["headsign"] = f"{h0} (via {v0})"
+        if f"via {v1}".lower() not in h1.lower():
+            main_dirs[1]["headsign"] = f"{h1} (via {v1})"
+
+
+def normalize_operator_key(op_name):
+    """Canonical lowercase key for comparing UK bus operator names across BODS & TNDS."""
+    s = re.sub(r"[^a-z0-9]+", " ", (op_name or "").lower()).strip()
+    for suffix in (" limited", " ltd", " plc", " bus", " buses", " transport", " travel"):
+        if s.endswith(suffix) and len(s) > len(suffix) + 2:
+            s = s[: -len(suffix)].strip()
+    return s
+
+
+def combine_operator_names(operators_with_weight):
+    """
+    Join distinct joint-operator names ordered by descending trip weight,
+    e.g. 'Go North West / Vision Bus'.
+    """
+    by_key = {}
+    for raw_name, weight in operators_with_weight:
+        for part in str(raw_name or "").split(" / "):
+            part = part.strip()
+            if not part or part.lower() == "uk bus":
+                continue
+            k = normalize_operator_key(part) or part.lower()
+            if k not in by_key:
+                by_key[k] = [part, weight]
+            else:
+                by_key[k][1] += weight
+                if len(part) > len(by_key[k][0]):
+                    by_key[k][0] = part
+    if not by_key:
+        return "UK Bus"
+    ordered = sorted(by_key.values(), key=lambda x: (-x[1], x[0]))
+    return " / ".join(x[0] for x in ordered[:4])
+
+
+def _pattern_direction_alignment(seq_b, seq_a, stops_list):
+    """
+    Return +1 if seq_b runs in the same direction as seq_a, -1 if opposite, 0 if ambiguous.
+    Circular-safe: trims closing duplicate stop before computing stop-order correlation.
+    """
+    if not seq_a or not seq_b:
+        return 0
+    core_a = seq_a[:-1] if (len(seq_a) > 2 and seq_a[0] == seq_a[-1]) else seq_a
+    core_b = seq_b[:-1] if (len(seq_b) > 2 and seq_b[0] == seq_b[-1]) else seq_b
+    pos_a = {}
+    for i, s in enumerate(core_a):
+        if s not in pos_a:
+            pos_a[s] = i
+
+    shared = [pos_a[s] for s in core_b if s in pos_a]
+    if len(shared) >= 2:
+        inc = sum(1 for i in range(len(shared) - 1) if shared[i + 1] > shared[i])
+        dec = sum(1 for i in range(len(shared) - 1) if shared[i + 1] < shared[i])
+        if inc > dec:
+            return 1
+        if dec > inc:
+            return -1
+
+    a_s, a_e = stops_list[seq_a[0]], stops_list[seq_a[-1]]
+    if seq_a[0] == seq_a[-1] or math.hypot(a_s[3] - a_e[3], a_s[4] - a_e[4]) < 0.0025:
+        return 0
+    b_s, b_e = stops_list[seq_b[0]], stops_list[seq_b[-1]]
+    same_d = math.hypot(b_s[3] - a_s[3], b_s[4] - a_s[4]) + math.hypot(b_e[3] - a_e[3], b_e[4] - a_e[4])
+    rev_d = math.hypot(b_s[3] - a_e[3], b_s[4] - a_e[4]) + math.hypot(b_e[3] - a_s[3], b_e[4] - a_s[4])
+    if same_d + 0.002 < rev_d:
+        return 1
+    if rev_d + 0.002 < same_d:
+        return -1
+    return 0
+
+
+def _merge_pattern_maps(dst_pmap, src_pmap):
+    for seq_tuple, pdata in src_pmap.items():
+        if seq_tuple not in dst_pmap:
+            dst_pmap[seq_tuple] = {
+                "headsign": pdata.get("headsign", ""),
+                "trips": list(pdata.get("trips", ())),
+                "runs": pdata.get("runs", 0),
+            }
+        else:
+            if not dst_pmap[seq_tuple]["headsign"] and pdata.get("headsign"):
+                dst_pmap[seq_tuple]["headsign"] = pdata["headsign"]
+            dst_pmap[seq_tuple]["trips"].extend(pdata.get("trips", ()))
+            dst_pmap[seq_tuple]["runs"] += pdata.get("runs", 0)
+
+
+def _top_seq_in_pmap(pmap):
+    if not pmap:
+        return None
+    return max(pmap.items(), key=lambda x: (x[1]["runs"], len(x[0])))[0]
+
+
+def align_and_merge_dirs_maps(base_dirs, add_dirs, stops_list):
+    """
+    Merge add_dirs into base_dirs, aligning direction IDs by stop-order correlation
+    so joint operators with inverted GTFS direction_id merge into the correct direction.
+    """
+    if len(base_dirs) == 1:
+        only_k = next(iter(base_dirs))
+        d0, d1 = split_undirected_patterns(base_dirs[only_k], stops_list)
+        if d0 and d1:
+            base_dirs = {0: d0, 1: d1}
+    if len(add_dirs) == 1:
+        only_k = next(iter(add_dirs))
+        d0, d1 = split_undirected_patterns(add_dirs[only_k], stops_list)
+        if d0 and d1:
+            add_dirs = {0: d0, 1: d1}
+
+    rep_a0 = _top_seq_in_pmap(base_dirs.get(0))
+    rep_a1 = _top_seq_in_pmap(base_dirs.get(1))
+
+    for d_id_b, pmap_b in sorted(add_dirs.items()):
+        if not pmap_b:
+            continue
+        rep_b = _top_seq_in_pmap(pmap_b)
+        target_d = d_id_b if d_id_b in (0, 1) else 0
+        if rep_a0 is not None and rep_a1 is not None:
+            s0 = _pattern_direction_alignment(rep_b, rep_a0, stops_list)
+            s1 = _pattern_direction_alignment(rep_b, rep_a1, stops_list)
+            if s0 > s1:
+                target_d = 0
+            elif s1 > s0:
+                target_d = 1
+        elif rep_a0 is not None:
+            s0 = _pattern_direction_alignment(rep_b, rep_a0, stops_list)
+            target_d = 1 if s0 < 0 else 0
+        elif rep_a1 is not None:
+            s1 = _pattern_direction_alignment(rep_b, rep_a1, stops_list)
+            target_d = 0 if s1 < 0 else 1
+
+        if target_d not in base_dirs:
+            base_dirs[target_d] = {}
+        _merge_pattern_maps(base_dirs[target_d], pmap_b)
+
+    return base_dirs
+
+
+def merge_joint_operator_bods_routes(routes_patterns, routes_meta, stops_list):
+    """
+    Merge multiple BODS GTFS route_ids that represent the SAME corridor & line number
+    operated jointly by 2+ operators (e.g. daytime Op A + evening/Sunday Op B) or
+    split across separate GTFS route_ids by the same operator.
+    Requires >=60% stop overlap of the smaller route (and >=3 shared stops) so
+    unrelated UK towns sharing a line number are never merged.
+    """
+    by_line = defaultdict(list)
+    for rid in routes_patterns.keys():
+        meta = routes_meta.get(rid)
+        if not meta:
+            continue
+        norm_ln = normalize_line_key(meta["number"])
+        if norm_ln:
+            by_line[norm_ln].append(rid)
+
+    merged_patterns = {}
+    merged_meta = {}
+    merged_count = 0
+
+    for norm_ln, rids in by_line.items():
+        if len(rids) == 1:
+            rid = rids[0]
+            merged_patterns[rid] = routes_patterns[rid]
+            merged_meta[rid] = routes_meta[rid]
+            continue
+
+        items = []
+        for rid in rids:
+            dmap = routes_patterns[rid]
+            s_set = set()
+            runs = 0
+            for pmap in dmap.values():
+                for seq_t, pd in pmap.items():
+                    s_set.update(seq_t)
+                    runs += pd.get("runs", 0)
+            items.append((runs, len(s_set), rid, s_set))
+
+        items.sort(key=lambda x: (-x[0], -x[1], x[2]))
+
+        clusters = []
+        for runs, _slen, rid, s_set in items:
+            best_cl = None
+            best_ratio = 0.0
+            for cl in clusters:
+                smaller = min(len(s_set), len(cl["stops"]))
+                if smaller < 3:
+                    continue
+                shared = len(s_set & cl["stops"])
+                if shared < 3:
+                    continue
+                ratio = shared / smaller
+                if ratio >= 0.60 and ratio > best_ratio:
+                    best_ratio = ratio
+                    best_cl = cl
+
+            if best_cl is None:
+                d_copy = {}
+                for dk, pmap in routes_patterns[rid].items():
+                    d_copy[dk] = {}
+                    _merge_pattern_maps(d_copy[dk], pmap)
+                clusters.append({
+                    "primary_rid": rid,
+                    "number": routes_meta[rid]["number"],
+                    "ops": [(routes_meta[rid]["operator"], max(1, runs))],
+                    "stops": set(s_set),
+                    "dirs_map": d_copy,
+                })
+            else:
+                best_cl["dirs_map"] = align_and_merge_dirs_maps(
+                    best_cl["dirs_map"], routes_patterns[rid], stops_list
+                )
+                best_cl["stops"].update(s_set)
+                best_cl["ops"].append((routes_meta[rid]["operator"], max(1, runs)))
+                merged_count += 1
+
+        for cl in clusters:
+            prid = cl["primary_rid"]
+            merged_patterns[prid] = cl["dirs_map"]
+            merged_meta[prid] = {
+                "route_id": prid,
+                "number": cl["number"],
+                "operator": combine_operator_names(cl["ops"]),
+            }
+
+    return merged_patterns, merged_meta, merged_count
+
+
+def _dir_stops_alignment(src_stops, dst_stops):
+    """Compare stop-ID order between two built direction stop lists (+1 same, -1 opposite, 0 ambiguous)."""
+    if not src_stops or not dst_stops:
+        return 0
+    dst_ids = [st["id"] for st in dst_stops]
+    src_ids = [st["id"] for st in src_stops]
+    core_d = dst_ids[:-1] if (len(dst_ids) > 2 and dst_ids[0] == dst_ids[-1]) else dst_ids
+    core_s = src_ids[:-1] if (len(src_ids) > 2 and src_ids[0] == src_ids[-1]) else src_ids
+    pos_d = {}
+    for i, sid in enumerate(core_d):
+        if sid not in pos_d:
+            pos_d[sid] = i
+    shared = [pos_d[sid] for sid in core_s if sid in pos_d]
+    if len(shared) >= 2:
+        inc = sum(1 for i in range(len(shared) - 1) if shared[i + 1] > shared[i])
+        dec = sum(1 for i in range(len(shared) - 1) if shared[i + 1] < shared[i])
+        if inc > dec:
+            return 1
+        if dec > inc:
+            return -1
+    return 0
+
+
+def _merge_direction_departures_inplace(dst_dir, src_dir):
+    """
+    Merge per-stop departure timetables from src_dir into dst_dir in-place
+    using circular-safe monotonic stop matching.
+    """
+    dst_stops = dst_dir.get("stops") or []
+    src_stops = src_dir.get("stops") or []
+    if not dst_stops or not src_stops:
+        return 0
+
+    dst_positions = defaultdict(list)
+    for idx, st in enumerate(dst_stops):
+        dst_positions[st["id"]].append(idx)
+
+    dst_short_dests = list(dst_dir.get("shortDests") or [])
+    dst_sd_to_idx = {name: i for i, name in enumerate(dst_short_dests)}
+    src_short_dests = src_dir.get("shortDests") or []
+    dst_end_name = (dst_stops[-1].get("name") or "").strip().lower()
+    src_end_name = (src_stops[-1].get("name") or "").strip()
+
+    last_p = -1
+    matched = 0
+    for s_st in src_stops:
+        pos_list = dst_positions.get(s_st["id"])
+        if not pos_list:
+            continue
+        chosen_p = None
+        for p in pos_list:
+            if p > last_p:
+                chosen_p = p
+                break
+        if chosen_p is None:
+            continue
+        last_p = chosen_p
+        matched += 1
+
+        src_t = s_st.get("t") or []
+        if not src_t:
+            continue
+
+        d_st = dst_stops[chosen_p]
+        merged_map = defaultdict(int)
+        for ent in d_st.get("t") or ():
+            dep_m = ent[0]
+            mask = ent[1]
+            sd_i = ent[2] if len(ent) >= 3 else None
+            merged_map[(dep_m, sd_i)] |= mask
+
+        for ent in src_t:
+            dep_m = ent[0]
+            mask = ent[1]
+            sd_name = None
+            if len(ent) >= 3 and ent[2] < len(src_short_dests):
+                sd_name = src_short_dests[ent[2]]
+            elif src_end_name and src_end_name.lower() != dst_end_name and chosen_p < len(dst_stops) - 1:
+                sd_name = src_end_name
+
+            sd_i = None
+            if sd_name and sd_name.lower() != dst_end_name:
+                if sd_name not in dst_sd_to_idx:
+                    dst_sd_to_idx[sd_name] = len(dst_short_dests)
+                    dst_short_dests.append(sd_name)
+                sd_i = dst_sd_to_idx[sd_name]
+            merged_map[(dep_m, sd_i)] |= mask
+
+        new_t = []
+        for (dep_m, sd_i), d_mask in sorted(
+            merged_map.items(),
+            key=lambda x: (x[0][0], -1 if x[0][1] is None else x[0][1]),
+        ):
+            if sd_i is None:
+                new_t.append([dep_m, d_mask])
+            else:
+                new_t.append([dep_m, d_mask, sd_i])
+        d_st["t"] = new_t
+
+    if dst_short_dests:
+        dst_dir["shortDests"] = dst_short_dests
+    return matched
+
+
+def merge_into_existing_route_artifact(
+    entry,
+    tnds_operator,
+    tnds_main_dirs,
+    tnds_var_dirs,
+    route_summaries,
+    p2p_collector,
+    stop_id_to_idx,
+    bods_line_stops,
+):
+    """
+    Merge complementary TNDS operator/timetables in-place into an existing BODS
+    route JSON on disk (O(1) RAM), updating route_summaries and p2p_collector.
+    """
+    clean_id = entry["clean_id"]
+    json_path = ROUTES_DIR / f"{clean_id}.json"
+    if not json_path.exists():
+        return False
+
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            route_obj = json.load(f)
+    except Exception:
+        return False
+
+    existing_dirs = route_obj.get("directions") or []
+    tnds_dirs = tnds_main_dirs + tnds_var_dirs
+    if not tnds_dirs:
+        return False
+
+    tnds_runs = sum(d.get("weeklyRuns", 0) for d in tnds_dirs)
+    for d in tnds_dirs:
+        d.pop("weeklyRuns", None)
+
+    new_operator = combine_operator_names([
+        (route_obj.get("operator", ""), 100),
+        (tnds_operator, max(1, tnds_runs)),
+    ])
+    route_obj["operator"] = new_operator
+
+    norm_ln = normalize_line_key(entry["number"])
+    for t_dir in tnds_dirs:
+        t_stops = t_dir.get("stops") or []
+        t_stop_ids = {st["id"] for st in t_stops}
+        if len(t_stop_ids) < 2:
+            continue
+
+        best_d = None
+        best_ratio = 0.0
+        for e_dir in existing_dirs:
+            e_stops = e_dir.get("stops") or []
+            e_stop_ids = {st["id"] for st in e_stops}
+            smaller = min(len(t_stop_ids), len(e_stop_ids))
+            if smaller < 2:
+                continue
+            # Do not silently swallow a genuine detour serving >=2 stops absent from e_dir
+            if len(t_stop_ids - e_stop_ids) > 1:
+                continue
+            shared = len(t_stop_ids & e_stop_ids)
+            ratio = shared / smaller
+            if ratio < 0.60:
+                continue
+            align = _dir_stops_alignment(t_stops, e_stops)
+            if align < 0:
+                continue
+            if ratio > best_ratio or (ratio == best_ratio and best_d is not None and best_d.get("isVariant") and not e_dir.get("isVariant")):
+                best_ratio = ratio
+                best_d = e_dir
+
+        if best_d is not None:
+            _merge_direction_departures_inplace(best_d, t_dir)
+        else:
+            existing_mains = [d for d in existing_dirs if not d.get("isVariant")]
+            main_dir_ids = {d.get("dirId") for d in existing_mains}
+            # Determine which direction (0 or 1) this pattern aligns with
+            aligned_main = None
+            best_align = -2
+            for m_d in existing_mains:
+                al = _dir_stops_alignment(t_stops, m_d.get("stops") or [])
+                if al > best_align:
+                    best_align = al
+                    aligned_main = m_d
+
+            if not t_dir.get("isVariant") and len(main_dir_ids) < 2 and best_align <= 0:
+                t_dir["dirId"] = 1 if 0 in main_dir_ids else 0
+                existing_dirs.insert(len(existing_mains), t_dir)
+            else:
+                t_dir["isVariant"] = True
+                if aligned_main is not None and aligned_main.get("dirId") is not None:
+                    t_dir["dirId"] = aligned_main["dirId"]
+                    if not t_dir.get("variantStop"):
+                        m_stop_ids = {st["id"] for st in (aligned_main.get("stops") or ())}
+                        distinct_names = [st["name"] for st in t_stops if st["id"] not in m_stop_ids and st.get("name")]
+                        if distinct_names:
+                            t_dir["variantStop"] = distinct_names[len(distinct_names) // 2]
+                dir_variants = sum(1 for d in existing_dirs if d.get("isVariant") and d.get("dirId") == t_dir.get("dirId"))
+                if dir_variants < 5:
+                    existing_dirs.append(t_dir)
+
+        entry["stops"].update(t_stop_ids)
+        if bods_line_stops is not None and norm_ln:
+            bods_line_stops[norm_ln].update(t_stop_ids)
+
+    main_dirs_now = [d for d in existing_dirs if not d.get("isVariant")]
+    var_dirs_now = [d for d in existing_dirs if d.get("isVariant")]
+    _disambiguate_circular_headsigns(main_dirs_now)
+
+    combined_mask = 0
+    for d in existing_dirs:
+        for st in d.get("stops") or ():
+            for ent in st.get("t") or ():
+                combined_mask |= ent[1]
+    entry["dow_mask"] = combined_mask & 0x7F
+    entry["operator"] = new_operator
+    for p in new_operator.split(" / "):
+        k = normalize_operator_key(p)
+        if k:
+            entry["op_keys"].add(k)
+
+    route_obj["directions"] = existing_dirs
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(route_obj, f, ensure_ascii=False, separators=(",", ":"))
+
+    out_dir_id = main_dirs_now[0].get("dirId") if len(main_dirs_now) > 0 else None
+    in_dir_id = main_dirs_now[1].get("dirId") if len(main_dirs_now) > 1 else None
+    summary = route_summaries[entry["summary_idx"]]
+    summary["operator"] = new_operator
+    if len(main_dirs_now) > 0:
+        summary["out"] = main_dirs_now[0].get("headsign", summary["out"])
+    if len(main_dirs_now) > 1:
+        summary["in"] = main_dirs_now[1].get("headsign", summary["in"])
+    summary["variants"] = len(var_dirs_now)
+    summary["outV"] = sum(1 for v in var_dirs_now if v.get("dirId") == out_dir_id) if out_dir_id is not None else 0
+    summary["inV"] = sum(1 for v in var_dirs_now if v.get("dirId") == in_dir_id) if in_dir_id is not None else 0
+
+    if p2p_collector is not None and stop_id_to_idx is not None:
+        p2p_collector[:] = [rec for rec in p2p_collector if rec[0] != clean_id]
+        bg = entry["bg"]
+        fg = entry["fg"]
+        fare_scheme = entry["fare_scheme"]
+        for dir_idx, d_obj in enumerate(existing_dirs):
+            dm, first_m, last_m, hw = extract_p2p_schedule_stats(d_obj)
+            if d_obj.get("isVariant") and dm == 0:
+                continue
+            pts = []
+            for st in d_obj.get("stops", []):
+                s_idx = stop_id_to_idx.get(st["id"])
+                if s_idx is not None:
+                    pts.append(s_idx)
+                    pts.append(int(st.get("offsetMins", 0)))
+            if len(pts) >= 4:
+                p2p_collector.append((
+                    clean_id,
+                    dir_idx,
+                    entry["number"],
+                    d_obj.get("headsign", ""),
+                    new_operator,
+                    bg,
+                    fg,
+                    fare_scheme,
+                    dm,
+                    first_m,
+                    last_m,
+                    hw,
+                    tuple(pts),
+                ))
+
     return True
 
 
@@ -1540,9 +2139,10 @@ def evaluate_txc_7day_mask(
 
 def split_undirected_patterns(pattern_map, stops_list):
     """
-    When TNDS puts both outbound and inbound journeys under the same direction
-    (very common for school buses such as Vision Bus 925), split reverse-order
-    stop sequences cleanly into dir0 and dir1.
+    When BODS or TNDS puts both outbound and inbound journeys under the same
+    direction (e.g. omitted GTFS direction_id or school services like Vision Bus 925),
+    split reverse-order stop sequences cleanly into dir0 and dir1 while keeping
+    one-way circular loops intact in dir0.
     """
     if len(pattern_map) <= 1:
         return pattern_map, {}
@@ -1551,7 +2151,18 @@ def split_undirected_patterns(pattern_map, stops_list):
     ref_seq = items[0][0]
     ref_start = stops_list[ref_seq[0]]
     ref_end = stops_list[ref_seq[-1]]
-    ref_pos = {s: i for i, s in enumerate(ref_seq)}
+    is_ref_circular = (
+        ref_seq[0] == ref_seq[-1]
+        or math.hypot(ref_start[3] - ref_end[3], ref_start[4] - ref_end[4]) < 0.0025
+    )
+
+    # For circular ref_seq, drop the closing duplicate stop before indexing positions
+    # so the first stop isn't overwritten by the final index.
+    ref_core = ref_seq[:-1] if (len(ref_seq) > 2 and ref_seq[0] == ref_seq[-1]) else ref_seq
+    ref_pos = {}
+    for i, s in enumerate(ref_core):
+        if s not in ref_pos:
+            ref_pos[s] = i
 
     dir0 = {}
     dir1 = {}
@@ -1560,16 +2171,28 @@ def split_undirected_patterns(pattern_map, stops_list):
             dir0[seq] = pdata
             continue
 
-        shared_positions = [ref_pos[s] for s in seq if s in ref_pos]
+        seq_core = seq[:-1] if (len(seq) > 2 and seq[0] == seq[-1]) else seq
+        shared_positions = [ref_pos[s] for s in seq_core if s in ref_pos]
         if len(shared_positions) >= 2:
             inc = sum(1 for i in range(len(shared_positions) - 1) if shared_positions[i + 1] > shared_positions[i])
             dec = sum(1 for i in range(len(shared_positions) - 1) if shared_positions[i + 1] < shared_positions[i])
+            if is_ref_circular:
+                # Only split a circular route into dir1 when shared interior stops clearly run in reverse
+                if dec > inc and dec >= 2:
+                    dir1[seq] = pdata
+                else:
+                    dir0[seq] = pdata
+                continue
             if dec > inc:
                 dir1[seq] = pdata
                 continue
             if inc > dec:
                 dir0[seq] = pdata
                 continue
+
+        if is_ref_circular:
+            dir0[seq] = pdata
+            continue
 
         st_s = stops_list[seq[0]]
         st_e = stops_list[seq[-1]]
@@ -1589,12 +2212,12 @@ def split_undirected_patterns(pattern_map, stops_list):
     return dir0, dir1
 
 
-def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
+def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops, written_routes_by_line=None):
     """
     Zero-loss pre-screening before full XML DOM parsing:
-    Inspects ONLY the small header before <VehicleJourneys> (<StopPoints> + <LineName>).
+    Inspects ONLY the small header before <VehicleJourneys> (<StopPoints> + <LineName> + <Operators>).
     Returns False ONLY when every line in the XML is already covered by BODS with the
-    exact same >=25% stop overlap threshold; otherwise returns True (fail-open).
+    same operator across all 7 days and >=25% stop overlap; otherwise returns True (fail-open).
     """
     m_vj = TXC_VJ_OPEN_RE.search(xml_bytes)
     head = xml_bytes[: m_vj.start()] if m_vj else xml_bytes
@@ -1631,11 +2254,36 @@ def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
     if len(stop_ids) < 2:
         return True
 
+    xml_op_keys = set()
+    if written_routes_by_line is not None:
+        for raw_op in TXC_OP_RE.findall(head):
+            ok_key = normalize_operator_key(raw_op.decode("utf-8", "ignore"))
+            if ok_key:
+                xml_op_keys.add(ok_key)
+
     threshold = max(2, int(len(stop_ids) * 0.25))
     for norm_ln in norm_lines:
         existing_stops = bods_line_stops.get(norm_ln)
         if not existing_stops or len(stop_ids & existing_stops) < threshold:
             return True
+        if written_routes_by_line is not None:
+            entries = written_routes_by_line.get(norm_ln) or ()
+            matched_entry = None
+            for ent in entries:
+                if len(stop_ids & ent["stops"]) >= threshold:
+                    matched_entry = ent
+                    break
+            if matched_entry is None:
+                return True
+            # Never fast-skip against an earlier TNDS route (London/Scotland/Wales often split day/evening XMLs)
+            if matched_entry.get("source") != "bods":
+                return True
+            # Fail-open if BODS route misses any weekday (e.g. Sunday-only TNDS operator)
+            if (matched_entry["dow_mask"] & 0x7F) != 0x7F:
+                return True
+            # Fail-open if TNDS XML contains a different joint operator
+            if xml_op_keys and matched_entry["op_keys"] and xml_op_keys.isdisjoint(matched_entry["op_keys"]):
+                return True
 
     return False
 
@@ -1678,6 +2326,7 @@ def parse_tnds_xml_bytes(
     stops_list,
     stop_id_to_idx,
     naptan_stops,
+    written_routes_by_line=None,
 ):
     """
     Parse a single TNDS TransXChange XML document and return route pattern bundles
@@ -1913,6 +2562,13 @@ def parse_tnds_xml_bytes(
         dep_m = parse_time_to_mins(_child_text(vj, "DepartureTime"))
         if dep_m is None:
             continue
+        day_shift_raw = _child_text(vj, "DepartureDayShift")
+        if day_shift_raw:
+            try:
+                if int(day_shift_raw) == 1 and dep_m < 1440:
+                    dep_m += 1440
+            except Exception:
+                pass
 
         vj_run_override = {}
         for vjtl in _iter_children(vj, "VehicleJourneyTimingLink"):
@@ -1979,8 +2635,11 @@ def parse_tnds_xml_bytes(
             sched_f = _child_text(int_el, "ScheduledFrequency") if int_el is not None else ""
             step_min = int(round(parse_iso_duration_secs(sched_f) / 60.0)) if sched_f else 0
             if end_m is not None and step_min >= 2:
+                if end_m < dep_m:
+                    if (dep_m >= 1440 and end_m < 1440) or (dep_m < 1440 and (dep_m - end_m) > 720):
+                        end_m += 1440
                 cur_dep = dep_m + step_min
-                while cur_dep <= end_m and len(dep_starts) < 120:
+                while cur_dep <= end_m and cur_dep < DEP_NONE - 1 and len(dep_starts) < 120:
                     dep_starts.append(cur_dep)
                     cur_dep += step_min
 
@@ -2011,7 +2670,7 @@ def parse_tnds_xml_bytes(
         for s_idx in seq_indices:
             grouped_stop_atcos[g_key].add(stops_list[s_idx][0])
 
-    # 7. Deduplicate against BODS and split undirected patterns if needed
+    # 7. Deduplicate against BODS (preserving joint-operator, complementary-day & split TNDS services)
     extracted = []
     for g_key, info in grouped.items():
         norm_ln = normalize_line_key(info["number"])
@@ -2019,11 +2678,46 @@ def parse_tnds_xml_bytes(
         if len(stop_atcos) < 2:
             continue
 
-        existing_stops = bods_line_stops.get(norm_ln)
-        if existing_stops:
-            threshold = max(2, int(len(stop_atcos) * 0.25))
-            if len(stop_atcos & existing_stops) >= threshold:
-                continue
+        merge_target = None
+        if written_routes_by_line is not None and norm_ln:
+            entries = written_routes_by_line.get(norm_ln) or ()
+            tnds_op_key = normalize_operator_key(info["operator"])
+            tnds_dow_mask = 0
+            for pmap in info["by_dir"].values():
+                for pd in pmap.values():
+                    for _tl, msk in pd["trips"]:
+                        tnds_dow_mask |= msk
+            tnds_dow_mask &= 0x7F
+
+            best_ent = None
+            best_ratio = 0.0
+            best_shared = 0
+            for ent in entries:
+                smaller = min(len(stop_atcos), len(ent["stops"]))
+                if smaller < 2:
+                    continue
+                shared = len(stop_atcos & ent["stops"])
+                ratio = shared / smaller
+                if shared >= 2 and ratio >= 0.25 and ratio > best_ratio:
+                    best_ratio = ratio
+                    best_shared = shared
+                    best_ent = ent
+
+            if best_ent is not None:
+                is_diff_op = bool(tnds_op_key and best_ent["op_keys"] and tnds_op_key not in best_ent["op_keys"])
+                has_new_days = bool(tnds_dow_mask & ~best_ent["dow_mask"])
+                is_split_tnds = best_ent.get("source") == "tnds"
+                if not is_split_tnds and not is_diff_op and not has_new_days:
+                    continue
+                # High corridor overlap -> merge into the existing route JSON instead of creating a duplicate card
+                if best_shared >= 3 and best_ratio >= 0.60:
+                    merge_target = best_ent
+        else:
+            existing_stops = bods_line_stops.get(norm_ln)
+            if existing_stops:
+                threshold = max(2, int(len(stop_atcos) * 0.25))
+                if len(stop_atcos & existing_stops) >= threshold:
+                    continue
 
         by_dir = info["by_dir"]
         dirs_map = {}
@@ -2055,6 +2749,7 @@ def parse_tnds_xml_bytes(
                 "number": info["number"],
                 "operator": info["operator"],
                 "dirs_map": dirs_map,
+                "merge_target": merge_target,
             })
 
     return extracted
@@ -2368,6 +3063,7 @@ def merge_tnds_backfill(
     prefix_index_records,
     p2p_collector,
     naptan_stops,
+    written_routes_by_line=None,
 ):
     if not TNDS_USER or not TNDS_PASS:
         log("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
@@ -2381,6 +3077,7 @@ def merge_tnds_backfill(
 
     tnds_written = 0
     tnds_variants = 0
+    tnds_joint_merged = 0
     completed_regions = []
     failed_regions = []
 
@@ -2420,6 +3117,7 @@ def merge_tnds_backfill(
                 continue
 
             reg_routes = 0
+            reg_joint = 0
             skipped_fast = 0
             parsed_xml = 0
             t_reg = time.monotonic()
@@ -2433,7 +3131,7 @@ def merge_tnds_backfill(
                             xml_bytes = zf.read(xname)
                         except Exception:
                             continue
-                        if not fast_prescreen_tnds_xml(xml_bytes, bods_line_stops):
+                        if not fast_prescreen_tnds_xml(xml_bytes, bods_line_stops, written_routes_by_line):
                             skipped_fast += 1
                             continue
                         parsed_xml += 1
@@ -2447,6 +3145,7 @@ def merge_tnds_backfill(
                             stops_list,
                             stop_id_to_idx,
                             naptan_stops,
+                            written_routes_by_line=written_routes_by_line,
                         )
                         for rinfo in extracted:
                             main_dirs = []
@@ -2461,6 +3160,23 @@ def merge_tnds_backfill(
                                 var_dirs.extend(v_dirs)
 
                             var_dirs.sort(key=lambda d: (d["dirId"], -d.get("weeklyRuns", 0)))
+                            merge_target = rinfo.get("merge_target")
+                            if merge_target is not None:
+                                merged_ok = merge_into_existing_route_artifact(
+                                    merge_target,
+                                    rinfo["operator"],
+                                    main_dirs,
+                                    var_dirs,
+                                    route_summaries,
+                                    p2p_collector,
+                                    stop_id_to_idx,
+                                    bods_line_stops,
+                                )
+                                if merged_ok:
+                                    tnds_joint_merged += 1
+                                    reg_joint += 1
+                                continue
+
                             ok = write_route_artifacts(
                                 "tnds",
                                 rinfo["raw_id"],
@@ -2475,6 +3191,7 @@ def merge_tnds_backfill(
                                 bods_line_stops=bods_line_stops,
                                 stop_id_to_idx=stop_id_to_idx,
                                 p2p_collector=p2p_collector,
+                                written_routes_by_line=written_routes_by_line,
                             )
                             if ok:
                                 tnds_written += 1
@@ -2483,7 +3200,7 @@ def merge_tnds_backfill(
                         if idx_x % 1500 == 0:
                             log(
                                 f"  TNDS {region_code}: {idx_x}/{total_xml} XMLs "
-                                f"(fast-skipped {skipped_fast}, parsed {parsed_xml}, +{reg_routes} routes)"
+                                f"(fast-skipped {skipped_fast}, parsed {parsed_xml}, +{reg_routes} routes, +{reg_joint} joint-merged)"
                             )
                 region_ok = True
             except Exception as exc:
@@ -2500,7 +3217,7 @@ def merge_tnds_backfill(
             log(
                 f"TNDS {region_code}: {skipped_fast + parsed_xml} XMLs "
                 f"(fast-skipped {skipped_fast}, parsed {parsed_xml}) -> "
-                f"merged +{reg_routes} missing routes ({time.monotonic() - t_reg:.1f}s) "
+                f"added +{reg_routes} routes, joint-merged +{reg_joint} ({time.monotonic() - t_reg:.1f}s) "
                 f"[{len(completed_regions)}/{len(target_regions)} regions done, "
                 f"stream limit={limiter.current_limit}]"
             )
@@ -2837,11 +3554,22 @@ def main():
     gc.collect()
     log(f"Grouped {len(routes_patterns):,} BODS routes into corridor patterns ({time.monotonic() - t_grp:.1f}s)")
 
+    # 7b. Merge joint-operator & duplicate BODS GTFS route_ids sharing the same line & corridor
+    t_jm = time.monotonic()
+    routes_patterns, routes_meta, bods_joint_merged = merge_joint_operator_bods_routes(
+        routes_patterns, routes_meta, stops_list
+    )
+    log(
+        f"Merged {bods_joint_merged:,} joint-operator / duplicate BODS route entries -> "
+        f"{len(routes_patterns):,} unified BODS routes ({time.monotonic() - t_jm:.1f}s)"
+    )
+
     # 8. Write BODS route JSONs + build BODS deduplication index & P2P collector
     used_clean_ids = set()
     route_summaries = []
     prefix_index_records = []
     bods_line_stops = defaultdict(set)
+    written_routes_by_line = defaultdict(list)
     p2p_collector = []
 
     bods_written = 0
@@ -2850,6 +3578,12 @@ def main():
 
     for rid, dirs_map in routes_patterns.items():
         meta = routes_meta[rid]
+        if len(dirs_map) == 1:
+            only_key = next(iter(dirs_map))
+            d0, d1 = split_undirected_patterns(dirs_map[only_key], stops_list)
+            if d0 and d1:
+                dirs_map = {0: d0, 1: d1}
+
         main_dirs = []
         var_dirs = []
 
@@ -2877,6 +3611,7 @@ def main():
             bods_line_stops=bods_line_stops,
             stop_id_to_idx=stop_id_to_idx,
             p2p_collector=p2p_collector,
+            written_routes_by_line=written_routes_by_line,
         )
         if ok:
             bods_written += 1
@@ -2904,7 +3639,9 @@ def main():
         prefix_index_records,
         p2p_collector,
         naptan_stops,
+        written_routes_by_line=written_routes_by_line,
     )
+    del written_routes_by_line
     del naptan_stops
     gc.collect()
 

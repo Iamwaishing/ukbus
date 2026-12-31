@@ -1182,6 +1182,7 @@
         no_service_now: '暫無班次',
         no_service_today: '今日暫無班次',
         no_service_7days: '未來 7 日暫無班次（特別線／假期停駛）',
+        alighting_only: '總站（只供落客）',
         variant_off_today: '今日停駛',
         variant_inactive_7d: '假期/非服務日',
         tt_jump_active_day: '查看最近服務日：{day}',
@@ -1504,6 +1505,7 @@
         no_service_now: 'No service',
         no_service_today: 'No service today',
         no_service_7days: 'No trips in next 7 days (special / holiday)',
+        alighting_only: 'Terminus (alighting only)',
         variant_off_today: 'Off today',
         variant_inactive_7d: 'Not running',
         tt_jump_active_day: 'View next service day: {day}',
@@ -2112,7 +2114,9 @@
       routeLoadError: false,
       directionIdx: 0,
       selectedStopId: null,
+      selectedStopIdx: -1,
       alightingStopId: null,
+      alightingStopIdx: -1,
       pickingDestination: false,
       selectedJourneyDepIdx: 0,
       userLocation: null,
@@ -2143,6 +2147,7 @@
         routeId: null,
         dirIdx: 0,
         stopId: null,
+        stopIdx: -1,
         dayOffset: 0
       },
       p2p: {
@@ -2387,30 +2392,59 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    function findNearestStop(stops, customRef = null) {
-      if (!Array.isArray(stops) || stops.length === 0) return null;
+    function resolveStopIdx(stops, stopId, preferredIdx = -1) {
+      if (!Array.isArray(stops) || stops.length === 0) return -1;
+      if (typeof preferredIdx === 'number' && preferredIdx >= 0 && preferredIdx < stops.length) {
+        if (!stopId || stops[preferredIdx].id === stopId) return preferredIdx;
+      }
+      if (!stopId) return -1;
+      return stops.findIndex(s => s.id === stopId);
+    }
+
+    function resolveAlightingStopIdx(stops, bIdx, stopId, preferredIdx = -1) {
+      if (!Array.isArray(stops) || stops.length === 0 || bIdx < 0) return -1;
+      if (typeof preferredIdx === 'number' && preferredIdx > bIdx && preferredIdx < stops.length) {
+        if (!stopId || stops[preferredIdx].id === stopId) return preferredIdx;
+      }
+      if (!stopId) return -1;
+      for (let i = bIdx + 1; i < stops.length; i++) {
+        if (stops[i].id === stopId) return i;
+      }
+      return -1;
+    }
+
+    function findNearestStopWithIndex(stops, customRef = null) {
+      if (!Array.isArray(stops) || stops.length === 0) return { stop: null, idx: -1 };
       const refPt = customRef || state.userLocation || BODS_CONFIG.defaultLocation;
       let best = stops[0];
+      let bestIdx = 0;
       let minDist = Infinity;
-      for (const st of stops) {
+      for (let i = 0; i < stops.length; i++) {
+        const st = stops[i];
         if (typeof st.lat !== 'number' || typeof st.lng !== 'number') continue;
         const d = haversineKm(refPt.lat, refPt.lng, st.lat, st.lng);
         if (d < minDist) {
           minDist = d;
           best = st;
+          bestIdx = i;
         }
       }
-      return best;
+      return { stop: best, idx: bestIdx };
+    }
+
+    function findNearestStop(stops, customRef = null) {
+      return findNearestStopWithIndex(stops, customRef).stop;
     }
 
     /**
      * Center the expanded stop card completely inside the stop list scroll area
      */
-    function centerSelectedStopInList(stopId, smooth = true) {
-      if (!stopId) return;
+    function centerSelectedStopInList(stopId, smooth = true, stopIdx = -1) {
+      if (!stopId && stopIdx < 0) return;
       const doScroll = () => {
         const container = document.querySelector('#panel-content [data-scroll-area]');
-        const card = document.getElementById(`stop-card-${stopId}`);
+        const card = (stopIdx >= 0 ? document.getElementById(`stop-card-${stopIdx}`) : null)
+          || (stopId ? document.getElementById(`stop-card-${stopId}`) : null);
         if (!container || !card) return;
 
         const cRect = container.getBoundingClientRect();
@@ -3065,6 +3099,65 @@
      * 3) Distance to corridor (<= 1.5 km)
      * 4) SIRI-VM direction fallback (only when destination & bearing are both unavailable)
      */
+    /**
+     * Find the nearest stop index along a direction for a live vehicle.
+     * On circular/lollipop routes where a road is traversed in both outbound and return legs,
+     * disambiguate overlapping stops within 150m using the vehicle's live GPS bearing.
+     */
+    function findNearestStopIndexForVehicle(stops, v) {
+      if (!Array.isArray(stops) || stops.length === 0 || !v) {
+        return { nearestIdx: -1, minDistKm: Infinity };
+      }
+      let bestIdx = -1;
+      let minDistKm = Infinity;
+      const dists = new Array(stops.length);
+      for (let i = 0; i < stops.length; i++) {
+        const st = stops[i];
+        if (typeof st.lat !== 'number' || typeof st.lng !== 'number') {
+          dists[i] = Infinity;
+          continue;
+        }
+        const d = haversineKm(v.lat, v.lng, st.lat, st.lng);
+        dists[i] = d;
+        if (d < minDistKm) {
+          minDistKm = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx < 0 || minDistKm > 1.5) {
+        return { nearestIdx: bestIdx, minDistKm };
+      }
+
+      const hasBearing = typeof v.bearing === 'number' && Number.isFinite(v.bearing);
+      if (!hasBearing || stops.length < 3) {
+        return { nearestIdx: bestIdx, minDistKm };
+      }
+
+      // Check if multiple non-adjacent stops lie within 150m of minDistKm (e.g. lollipop return leg)
+      const nearLimit = minDistKm + 0.15;
+      let chosenIdx = bestIdx;
+      let chosenDist = minDistKm;
+      let bestScore = Infinity;
+      let candidateCount = 0;
+      for (let i = 0; i < stops.length; i++) {
+        const d = dists[i];
+        if (d > nearLimit) continue;
+        candidateCount += 1;
+        const rb = getLocalRouteBearing(stops, i);
+        const ang = rb !== null ? angleDiffDeg(v.bearing, rb) : 90;
+        const score = ang + d * 80;
+        if (score < bestScore) {
+          bestScore = score;
+          chosenIdx = i;
+          chosenDist = d;
+        }
+      }
+      if (candidateCount <= 1) {
+        return { nearestIdx: bestIdx, minDistKm };
+      }
+      return { nearestIdx: chosenIdx, minDistKm: chosenDist };
+    }
+
     function filterVehiclesForDirection(route, dirIdx, vehicles) {
       if (!route || !Array.isArray(route.directions) || !Array.isArray(vehicles) || vehicles.length === 0) {
         return [];
@@ -3084,17 +3177,7 @@
 
       const kept = [];
       for (const v of vehicles) {
-        let nearestIdx = -1;
-        let minDistKm = Infinity;
-        for (let i = 0; i < stops.length; i++) {
-          const st = stops[i];
-          if (typeof st.lat !== 'number' || typeof st.lng !== 'number') continue;
-          const d = haversineKm(v.lat, v.lng, st.lat, st.lng);
-          if (d < minDistKm) {
-            minDistKm = d;
-            nearestIdx = i;
-          }
-        }
+        const { nearestIdx, minDistKm } = findNearestStopIndexForVehicle(stops, v);
 
         // Layer 3: Exclude off-corridor / same-number vehicles in other areas
         if (nearestIdx < 0 || minDistKm > 1.5) continue;
@@ -3148,7 +3231,7 @@
       return kept;
     }
 
-    function computeLiveGpsEstimatesForStop(route, dirIdx, stop, now = new Date()) {
+    function computeLiveGpsEstimatesForStop(route, dirIdx, stop, now = new Date(), stopIdx = -1) {
       if (!route || !route.directions || !route.directions[dirIdx] || !stop) return [];
       const dir = route.directions[dirIdx];
       if (!isVariantActiveNow(dir, now)) return [];
@@ -3157,23 +3240,13 @@
       if (!cache || !Array.isArray(cache.vehicles) || cache.vehicles.length === 0) return [];
 
       const stops = Array.isArray(dir.stops) ? dir.stops : [];
-      const targetIdx = stops.findIndex(s => s.id === stop.id);
+      const targetIdx = resolveStopIdx(stops, stop.id, stopIdx);
       if (targetIdx < 0) return [];
 
       const dirVehicles = filterVehiclesForDirection(route, dirIdx, cache.vehicles);
       const estimates = [];
       for (const v of dirVehicles) {
-        let nearestIdx = -1;
-        let minDistKm = Infinity;
-        for (let i = 0; i < stops.length; i++) {
-          const st = stops[i];
-          if (typeof st.lat !== 'number' || typeof st.lng !== 'number') continue;
-          const d = haversineKm(v.lat, v.lng, st.lat, st.lng);
-          if (d < minDistKm) {
-            minDistKm = d;
-            nearestIdx = i;
-          }
-        }
+        const { nearestIdx, minDistKm } = findNearestStopIndexForVehicle(stops, v);
 
         if (nearestIdx < 0 || minDistKm > 1.2 || nearestIdx > targetIdx) continue;
 
@@ -3206,7 +3279,7 @@
       return estimates.slice(0, 3);
     }
 
-    function getStopDepartures(route, dirIdx, stop, now = new Date()) {
+    function getStopDepartures(route, dirIdx, stop, now = new Date(), stopIdx = -1) {
       if (!route || !route.directions || !route.directions[dirIdx] || !stop) {
         return { departures: [], status: 'no_service_today', nextFirstBus: '' };
       }
@@ -3218,7 +3291,7 @@
       const todayBit = 1 << todayPyWd;
       const yestBit = 1 << yestPyWd;
 
-      const liveList = computeLiveGpsEstimatesForStop(route, dirIdx, stop, now);
+      const liveList = computeLiveGpsEstimatesForStop(route, dirIdx, stop, now, stopIdx);
       const schedList = [];
       let hasTodayService = false;
       let nextFirstBus = '';
@@ -3305,9 +3378,17 @@
 
       const departures = merged.slice(0, 3);
       const hasZeroTrips7Days = Array.isArray(stop.t) && stop.t.length === 0 && liveList.length === 0;
+      const dirStops = Array.isArray(dir.stops) ? dir.stops : [];
+      const resolvedStopIdx = resolveStopIdx(dirStops, stop.id, stopIdx);
+      const isAlightingTerminus = hasZeroTrips7Days
+        && dirStops.length >= 2
+        && resolvedStopIdx === dirStops.length - 1
+        && dirStops.some((st, i) => i < dirStops.length - 1 && Array.isArray(st.t) && st.t.length > 0);
       const status = departures.length > 0
         ? 'ok'
-        : (hasTodayService ? 'last_bus_departed' : (hasZeroTrips7Days ? 'no_service_7days' : 'no_service_today'));
+        : (hasTodayService
+            ? 'last_bus_departed'
+            : (isAlightingTerminus ? 'alighting_only' : (hasZeroTrips7Days ? 'no_service_7days' : 'no_service_today')));
 
       return { departures, status, nextFirstBus };
     }
@@ -3374,13 +3455,14 @@
       return results;
     }
 
-    function openStopTimetableModal(routeId, dirIdx, stopId, event) {
+    function openStopTimetableModal(routeId, dirIdx, stopId, event, stopIdx = -1) {
       if (event) event.stopPropagation();
       state.timetableModal = {
         open: true,
         routeId,
         dirIdx,
         stopId,
+        stopIdx: typeof stopIdx === 'number' ? stopIdx : -1,
         dayOffset: 0
       };
       const modalEl = document.getElementById('timetable-modal');
@@ -3404,10 +3486,12 @@
       const sheetEl = document.getElementById('timetable-sheet');
       if (!sheetEl || !state.timetableModal.open) return;
 
-      const { routeId, dirIdx, stopId, dayOffset } = state.timetableModal;
+      const { routeId, dirIdx, stopId, stopIdx, dayOffset } = state.timetableModal;
       const route = getRouteById(routeId);
       const dir = route && route.directions && route.directions[dirIdx];
-      const stop = dir && Array.isArray(dir.stops) && dir.stops.find(s => s.id === stopId);
+      const stops = (dir && Array.isArray(dir.stops)) ? dir.stops : [];
+      const resolvedIdx = resolveStopIdx(stops, stopId, stopIdx);
+      const stop = resolvedIdx >= 0 ? stops[resolvedIdx] : null;
 
       if (!route || !dir || !stop) {
         closeStopTimetableModal();
@@ -3483,12 +3567,15 @@
             break;
           }
         }
+        const isAlightingTerminus = resolvedIdx === stops.length - 1
+          && stops.length >= 2
+          && stops.some((st, i) => i < stops.length - 1 && Array.isArray(st.t) && st.t.length > 0);
         const jumpDayBtn = nextActiveDayIdx >= 0
           ? `<button type="button" onclick="selectTimetableDay(${nextActiveDayIdx})"
                      class="accent-bg mt-2 px-4 py-2 rounded-xl text-xs font-bold shadow-sm active:scale-95 transition">
                ${escapeHtml(t('tt_jump_active_day').replace('{day}', `${days[nextActiveDayIdx].wdShort} (${days[nextActiveDayIdx].dateLabel})`))}
              </button>`
-          : `<p class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 pt-1">${escapeHtml(t('no_service_7days'))}</p>`;
+          : `<p class="text-[11px] font-semibold ${isAlightingTerminus ? 'text-slate-500 dark:text-slate-400' : 'text-amber-600 dark:text-amber-400'} pt-1">${escapeHtml(t(isAlightingTerminus ? 'alighting_only' : 'no_service_7days'))}</p>`;
 
         gridHtml = `
           <div class="py-12 text-center space-y-2">
@@ -3649,9 +3736,11 @@
     }
 
     function renderNoServiceHtml(result, compact = false) {
-      const label = result.status === 'no_service_7days'
-        ? t('no_service_7days')
-        : (result.status === 'no_service_today' ? t('no_service_today') : t('last_bus_departed'));
+      const label = result.status === 'alighting_only'
+        ? t('alighting_only')
+        : (result.status === 'no_service_7days'
+            ? t('no_service_7days')
+            : (result.status === 'no_service_today' ? t('no_service_today') : t('last_bus_departed')));
       const firstBusHtml = result.nextFirstBus
         ? `<div class="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(t('next_first_bus'))} ${escapeHtml(result.nextFirstBus)}</div>`
         : '';
@@ -3709,8 +3798,10 @@
         return { bIdx: -1, aIdx: -1, hasJourney: false, rideMins: 0 };
       }
       const stops = dir.stops;
-      const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
-      const aIdx = state.alightingStopId ? stops.findIndex(s => s.id === state.alightingStopId) : -1;
+      const bIdx = resolveStopIdx(stops, state.selectedStopId, state.selectedStopIdx);
+      const aIdx = state.alightingStopId
+        ? resolveAlightingStopIdx(stops, bIdx, state.alightingStopId, state.alightingStopIdx)
+        : -1;
       const hasJourney = bIdx >= 0 && aIdx > bIdx;
       let rideMins = 0;
       if (hasJourney) {
@@ -3747,7 +3838,7 @@
       }
 
       dir.stops.forEach((stop, idx) => {
-        const isSelected = stop.id === state.selectedStopId;
+        const isSelected = idx === bIdx;
         const isAlight = hasJourney && idx === aIdx;
         const isEnd = idx === 0 || idx === dir.stops.length - 1;
         const isOutsideRide = hasJourney && (idx < bIdx || idx > aIdx);
@@ -3795,7 +3886,7 @@
 
         const marker = L.marker([stop.lat, stop.lng], { icon, zIndexOffset: zOffset })
           .addTo(routeLayerGroup)
-          .on('click', () => selectStop(stop.id, true));
+          .on('click', () => selectStop(stop.id, true, idx));
 
         let tipPrefix = `${idx + 1}. `;
         if (isSelected && (hasJourney || state.pickingDestination)) tipPrefix = `[${t('journey_board_tag')}] `;
@@ -3807,7 +3898,8 @@
           className: 'glass-tooltip'
         });
 
-        stopMarkersById[stop.id] = marker;
+        stopMarkersById[`idx:${idx}`] = marker;
+        if (!stopMarkersById[stop.id]) stopMarkersById[stop.id] = marker;
       });
 
       renderLiveBusMarkersOnMap(route);
@@ -3883,14 +3975,14 @@
       userLocLayer = L.marker([state.userLocation.lat, state.userLocation.lng], { icon, zIndexOffset: 500 }).addTo(map);
     }
 
-    function flyToStop(stop) {
+    function flyToStop(stop, stopIdx = -1) {
       if (!map || !stop) return;
       const route = getRouteById(state.activeRouteId);
       if (route) {
         renderRouteOnMap(route, state.directionIdx, false);
       }
       map.flyTo([stop.lat, stop.lng], Math.max(map.getZoom(), 15), { duration: 0.45 });
-      const marker = stopMarkersById[stop.id];
+      const marker = (stopIdx >= 0 && stopMarkersById[`idx:${stopIdx}`]) || stopMarkersById[stop.id];
       if (marker) {
         setTimeout(() => marker.openTooltip(), 200);
       }
@@ -3922,7 +4014,7 @@
         pill.classList.remove('hidden');
         return;
       }
-      const stop = (dir.stops || []).find(s => s.id === state.selectedStopId);
+      const stop = bIdx >= 0 && dir.stops ? dir.stops[bIdx] : null;
       if (!stop) {
         pill.classList.add('hidden');
         return;
@@ -4513,15 +4605,16 @@
       const dir = route.directions[state.directionIdx] || route.directions[0];
       if (!dir || !dir.stops || dir.stops.length === 0) return;
 
-      const nearest = findNearestStop(dir.stops);
+      const { stop: nearest, idx: nearestIdx } = findNearestStopWithIndex(dir.stops);
       if (!nearest) return;
 
-      const changed = nearest.id !== state.selectedStopId;
+      const changed = nearest.id !== state.selectedStopId || nearestIdx !== state.selectedStopIdx;
       state.selectedStopId = nearest.id;
+      state.selectedStopIdx = nearestIdx;
 
       if (changed) {
         renderPanel({ preserveScroll: false });
-        centerSelectedStopInList(nearest.id, true);
+        centerSelectedStopInList(nearest.id, true, nearestIdx);
       }
       if (map) {
         renderRouteOnMap(route, state.directionIdx, false);
@@ -4579,13 +4672,14 @@
       }
     }
 
-    async function openRoute(routeId, dirIdx = 0, targetStopId = null, isManualTarget = !!targetStopId) {
+    async function openRoute(routeId, dirIdx = 0, targetStopId = null, isManualTarget = !!targetStopId, targetStopIdx = -1) {
       state.p2p.activeOptionId = null;
       stopNearbyLivePolling();
       closeAllSwipes();
       state.activeRouteId = routeId;
       state.directionIdx = dirIdx;
       state.selectedStopId = targetStopId;
+      state.selectedStopIdx = typeof targetStopIdx === 'number' ? targetStopIdx : -1;
       resetJourneyState();
       state.userManuallySelectedStop = !!isManualTarget;
       state.routeLoadError = false;
@@ -4616,23 +4710,29 @@
       state.directionIdx = safeDirIdx;
       const dir = route.directions[safeDirIdx];
 
-      if (!state.selectedStopId && dir && dir.stops && dir.stops.length > 0) {
-        const nearest = findNearestStop(dir.stops);
-        state.selectedStopId = nearest ? nearest.id : dir.stops[0].id;
+      if (dir && dir.stops && dir.stops.length > 0) {
+        if (!state.selectedStopId) {
+          const { stop: nearest, idx: nearestIdx } = findNearestStopWithIndex(dir.stops);
+          state.selectedStopId = nearest ? nearest.id : dir.stops[0].id;
+          state.selectedStopIdx = nearest ? nearestIdx : 0;
+        } else {
+          state.selectedStopIdx = resolveStopIdx(dir.stops, state.selectedStopId, state.selectedStopIdx);
+        }
       }
 
       updateChromeUI();
       renderPanel({ preserveScroll: false });
-      centerSelectedStopInList(state.selectedStopId, false);
+      centerSelectedStopInList(state.selectedStopId, false, state.selectedStopIdx);
 
       setTimeout(() => {
         ensureMapInitialized();
         if (map) {
           map.invalidateSize();
           renderRouteOnMap(route, state.directionIdx, !targetStopId);
-          if (targetStopId && dir) {
-            const st = dir.stops.find(s => s.id === targetStopId);
-            if (st) flyToStop(st);
+          if (targetStopId && dir && Array.isArray(dir.stops)) {
+            const stIdx = resolveStopIdx(dir.stops, targetStopId, state.selectedStopIdx);
+            const st = stIdx >= 0 ? dir.stops[stIdx] : null;
+            if (st) flyToStop(st, stIdx);
           }
         }
       }, 60);
@@ -4725,6 +4825,7 @@
 
     function resetJourneyState() {
       state.alightingStopId = null;
+      state.alightingStopIdx = -1;
       state.pickingDestination = false;
       state.selectedJourneyDepIdx = 0;
     }
@@ -4734,14 +4835,16 @@
       const route = getRouteById(state.activeRouteId);
       const dir = route && (route.directions[state.directionIdx] || route.directions[0]);
       const stops = (dir && dir.stops) || [];
-      const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
+      const bIdx = resolveStopIdx(stops, state.selectedStopId, state.selectedStopIdx);
 
       if (bIdx < 0 || bIdx >= stops.length - 1) {
         showToast(t('journey_toast_terminus'));
         return;
       }
+      state.selectedStopIdx = bIdx;
       state.pickingDestination = true;
       state.alightingStopId = null;
+      state.alightingStopIdx = -1;
       state.selectedJourneyDepIdx = 0;
       renderPanel({ preserveScroll: true });
       if (map && route) renderRouteOnMap(route, state.directionIdx, false);
@@ -4753,13 +4856,15 @@
       const route = getRouteById(state.activeRouteId);
       const dir = route && (route.directions[state.directionIdx] || route.directions[0]);
       const stops = (dir && dir.stops) || [];
-      const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
+      const bIdx = resolveStopIdx(stops, state.selectedStopId, state.selectedStopIdx);
 
       if (bIdx < 0 || alightingIdx <= bIdx || !stops[alightingIdx]) {
         showToast(t('journey_toast_invalid'));
         return;
       }
+      state.selectedStopIdx = bIdx;
       state.alightingStopId = stops[alightingIdx].id;
+      state.alightingStopIdx = alightingIdx;
       state.pickingDestination = false;
       state.selectedJourneyDepIdx = 0;
       renderPanel({ preserveScroll: true });
@@ -4806,20 +4911,26 @@
       return shortIdx < 0 || shortIdx < aIdx;
     }
 
-    function selectStop(stopId, fromMap = false) {
+    function selectStop(stopId, fromMap = false, explicitIdx = -1) {
       const route = getRouteById(state.activeRouteId);
       if (!route) return;
       const dir = route.directions[state.directionIdx] || route.directions[0];
       if (!dir) return;
       const stops = dir.stops || [];
-      const clickedIdx = stops.findIndex(s => s.id === stopId);
+      const clickedIdx = resolveStopIdx(stops, stopId, explicitIdx);
       if (clickedIdx < 0) return;
 
       // If currently picking destination, tapping any downstream stop sets it as alighting stop
       if (state.pickingDestination) {
-        const bIdx = stops.findIndex(s => s.id === state.selectedStopId);
-        if (clickedIdx > bIdx) {
-          setAlightingStopByIndex(clickedIdx);
+        const bIdx = resolveStopIdx(stops, state.selectedStopId, state.selectedStopIdx);
+        let targetIdx = clickedIdx;
+        // On circular routes, if user tapped a map pin overlapping stop 0 while boarding at stop 0, resolve to the downstream occurrence
+        if (targetIdx <= bIdx && explicitIdx < 0) {
+          const downstreamIdx = resolveAlightingStopIdx(stops, bIdx, stopId);
+          if (downstreamIdx > bIdx) targetIdx = downstreamIdx;
+        }
+        if (targetIdx > bIdx) {
+          setAlightingStopByIndex(targetIdx);
         } else {
           showToast(t('journey_toast_invalid'));
         }
@@ -4828,14 +4939,18 @@
 
       const stop = stops[clickedIdx];
       state.userManuallySelectedStop = true;
-      state.selectedStopId = stopId;
+      state.selectedStopId = stop.id;
+      state.selectedStopIdx = clickedIdx;
       state.selectedJourneyDepIdx = 0;
 
       // Keep alighting stop if it is still downstream; otherwise clear it
       if (state.alightingStopId) {
-        const aIdx = stops.findIndex(s => s.id === state.alightingStopId);
+        const aIdx = resolveAlightingStopIdx(stops, clickedIdx, state.alightingStopId, state.alightingStopIdx);
         if (aIdx <= clickedIdx) {
           state.alightingStopId = null;
+          state.alightingStopIdx = -1;
+        } else {
+          state.alightingStopIdx = aIdx;
         }
       }
 
@@ -4843,9 +4958,9 @@
       if (state.alightingStopId) {
         if (map) renderRouteOnMap(route, state.directionIdx, true);
       } else {
-        flyToStop(stop);
+        flyToStop(stop, clickedIdx);
       }
-      centerSelectedStopInList(stopId, true);
+      centerSelectedStopInList(stop.id, true, clickedIdx);
     }
 
     function flipRouteDirection() {
@@ -4872,12 +4987,13 @@
       resetJourneyState();
       state.userManuallySelectedStop = false;
       const dir = route.directions[state.directionIdx];
-      const nearest = findNearestStop(dir ? dir.stops : []);
+      const { stop: nearest, idx: nearestIdx } = findNearestStopWithIndex(dir ? dir.stops : []);
       state.selectedStopId = nearest ? nearest.id : null;
+      state.selectedStopIdx = nearest ? nearestIdx : -1;
 
       updateChromeUI();
       renderPanel({ preserveScroll: false });
-      centerSelectedStopInList(state.selectedStopId, false);
+      centerSelectedStopInList(state.selectedStopId, false, state.selectedStopIdx);
       if (map) {
         renderRouteOnMap(route, state.directionIdx, true);
       }
@@ -4895,18 +5011,20 @@
       const stops = dir.stops || [];
 
       // Keep the same stop selected if this special variant also serves it; otherwise snap to nearest stop
-      const sameStop = prevStopId ? stops.find(s => s.id === prevStopId) : null;
-      if (sameStop) {
-        state.selectedStopId = sameStop.id;
+      const sameIdx = prevStopId ? stops.findIndex(s => s.id === prevStopId) : -1;
+      if (sameIdx >= 0) {
+        state.selectedStopId = stops[sameIdx].id;
+        state.selectedStopIdx = sameIdx;
       } else {
         state.userManuallySelectedStop = false;
-        const nearest = findNearestStop(stops);
+        const { stop: nearest, idx: nearestIdx } = findNearestStopWithIndex(stops);
         state.selectedStopId = nearest ? nearest.id : (stops[0] ? stops[0].id : null);
+        state.selectedStopIdx = nearest ? nearestIdx : (stops[0] ? 0 : -1);
       }
 
       updateChromeUI();
       renderPanel({ preserveScroll: false });
-      centerSelectedStopInList(state.selectedStopId, false);
+      centerSelectedStopInList(state.selectedStopId, false, state.selectedStopIdx);
       if (map) {
         renderRouteOnMap(route, state.directionIdx, true);
       }
@@ -5609,7 +5727,7 @@
       const bStop = stops[bIdx];
       const aStop = stops[aIdx];
       const stopsBetween = aIdx - bIdx;
-      const depRes = getStopDepartures(route, state.directionIdx, bStop);
+      const depRes = getStopDepartures(route, state.directionIdx, bStop, undefined, bIdx);
       const deps = depRes.departures || [];
       const safeDepIdx = deps.length > 0 ? Math.min(state.selectedJourneyDepIdx, deps.length - 1) : -1;
       const activeDep = safeDepIdx >= 0 ? deps[safeDepIdx] : null;
@@ -5816,7 +5934,7 @@
       const bOffset = bIdx >= 0 ? (stopsList[bIdx].offsetMins || 0) : 0;
 
       const stopsHtml = stopsList.map((stop, idx) => {
-        const isSelected = stop.id === state.selectedStopId;
+        const isSelected = idx === bIdx;
         const isAlight = hasJourney && idx === aIdx;
         const isMidRide = hasJourney && idx > bIdx && idx < aIdx;
         const isDownstream = bIdx >= 0 && idx > bIdx;
@@ -5879,7 +5997,7 @@
 
         let expandedHtml = '';
         if (isSelected && !state.pickingDestination && !hasJourney) {
-          const res = getStopDepartures(route, state.directionIdx, stop);
+          const res = getStopDepartures(route, state.directionIdx, stop, undefined, idx);
           let etaBlockHtml = '';
           if (res.departures.length > 0) {
             const rows = res.departures.map((dep, i) => {
@@ -5917,14 +6035,14 @@
                   <span>⏱️</span>
                   <span class="truncate">${escapeHtml(t('journey_plan_btn'))}</span>
                 </button>
-                <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
+                <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event, ${idx})"
                         class="accent-soft-bg accent-border accent-text py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
                   <span>🗓️</span>
                   <span class="truncate">${escapeHtml(t('journey_7day_short'))}</span>
                 </button>
               </div>`
             : `
-              <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event)"
+              <button type="button" onclick="openStopTimetableModal('${escapeHtml(route.id)}', ${state.directionIdx}, '${escapeHtml(stop.id)}', event, ${idx})"
                       class="accent-soft-bg accent-border accent-text mt-2.5 w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/>
@@ -5936,7 +6054,7 @@
         }
 
         return `
-          <div id="stop-card-${escapeHtml(stop.id)}" onclick="selectStop('${escapeHtml(stop.id)}', false)"
+          <div id="stop-card-${idx}" onclick="selectStop('${escapeHtml(stop.id)}', false, ${idx})"
                class="theme-card p-3 rounded-2xl border cursor-pointer transition ${cardBorderClass} ${isDimmed ? 'opacity-50' : ''}">
             <div class="flex items-center gap-2.5">
               <div class="w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 ${badgeClass}">
@@ -6967,6 +7085,19 @@
           }
         }
 
+        // For circular/lollipop routes where a destination stop appears both before and after bestBoard,
+        // also locate the closest valid alighting stop strictly downstream of bestBoard.idx.
+        let directAlight = (bestBoard && bestAlight && bestBoard.idx < bestAlight.idx) ? bestAlight : null;
+        if (bestBoard && !directAlight) {
+          for (let i = bestBoard.idx + 1; i < r.stops.length; i++) {
+            const st = r.stops[i];
+            const dD = destStops.get(st.id);
+            if (dD !== undefined && (!directAlight || dD < directAlight.distKm)) {
+              directAlight = { idx: i, distKm: dD, stop: st };
+            }
+          }
+        }
+
         if (bestBoard) {
           const w1 = walkMins(bestBoard.distKm);
           const estBoardMin = isArriveMode ? (queryMins - 35) : (queryMins + w1);
@@ -6993,12 +7124,12 @@
           }
         }
 
-        if (bestBoard && bestAlight && bestBoard.idx < bestAlight.idx) {
+        if (bestBoard && directAlight && bestBoard.idx < directAlight.idx) {
           const w1 = walkMins(bestBoard.distKm);
-          const w2 = walkMins(bestAlight.distKm);
+          const w2 = walkMins(directAlight.distKm);
           const wait1 = estWait(r.headway);
-          const rawRide = (bestAlight.stop.offsetMins || 0) - (bestBoard.stop.offsetMins || 0);
-          const ride1 = rawRide > 0 ? rawRide : Math.max(2, (bestAlight.idx - bestBoard.idx) * 2);
+          const rawRide = (directAlight.stop.offsetMins || 0) - (bestBoard.stop.offsetMins || 0);
+          const ride1 = rawRide > 0 ? rawRide : Math.max(2, (directAlight.idx - bestBoard.idx) * 2);
           const estBoardMin = isArriveMode ? (queryMins - w2 - ride1) : (queryMins + w1);
           if (!isP2pRouteOperatingAtStopWindow(r, bestBoard.stop.offsetMins || 0, estBoardMin, todayBit, yestBit, isArriveMode)) {
             continue;
@@ -7011,8 +7142,9 @@
           const leg = {
             routeId: r.routeId, dirIdx: r.dirIdx, number: r.number, headsign: r.headsign,
             operator: r.operator, bg: r.bg, fg: r.fg, fareScheme: r.fareScheme,
-            boardStop: bestBoard.stop, alightStop: bestAlight.stop,
-            stopsSlice: r.stops.slice(bestBoard.idx, bestAlight.idx + 1),
+            boardStop: bestBoard.stop, alightStop: directAlight.stop,
+            boardStopIdx: bestBoard.idx, alightStopIdx: directAlight.idx,
+            stopsSlice: r.stops.slice(bestBoard.idx, directAlight.idx + 1),
             rideMins: ride1, waitMins: wait1, isLive: false,
             depMins: w1 + wait1, depTime: formatMinsTo24h(depClockMin), vehicleRef: ''
           };
@@ -7025,7 +7157,7 @@
             arriveTime: formatMinsTo24h(arrClockMin),
             totalWalkMins: w1 + w2,
             walkStart: { distM: Math.round(bestBoard.distKm * 1000), mins: w1 },
-            walkEnd: { distM: Math.round(bestAlight.distKm * 1000), mins: w2 },
+            walkEnd: { distM: Math.round(directAlight.distKm * 1000), mins: w2 },
             transfer: null,
             transfersInfo: [],
             legs: [leg],
@@ -7374,6 +7506,7 @@
           .map(x => x.option);
       }
 
+      directOptions.sort((a, b) => (a.totalMins - b.totalMins) || ((a.legs[0]?.dirIdx || 0) - (b.legs[0]?.dirIdx || 0)));
       const combined = [...directOptions, ...xfer1Options, ...xfer2Options];
       const seenSig = new Set();
       const deduped = [];
@@ -7391,12 +7524,12 @@
      * including yesterday's post-midnight spillover (>= 1440 -> 00:xx), live GPS in 'now' mode,
      * and short-working destination filtering so incompatible short trips are skipped.
      */
-    function getStopScheduleTimesForP2pLeg(route, dirIdx, boardStopId, alightStopId, timeCtx) {
+    function getStopScheduleTimesForP2pLeg(route, dirIdx, boardStopId, alightStopId, timeCtx, boardStopIdx = -1, alightStopIdx = -1) {
       if (!route || !route.directions || !route.directions[dirIdx]) return [];
       const dir = route.directions[dirIdx];
       const stops = Array.isArray(dir.stops) ? dir.stops : [];
-      const bIdx = stops.findIndex(s => s.id === boardStopId);
-      const aIdx = stops.findIndex(s => s.id === alightStopId);
+      const bIdx = resolveStopIdx(stops, boardStopId, boardStopIdx);
+      const aIdx = resolveAlightingStopIdx(stops, bIdx, alightStopId, alightStopIdx);
       if (bIdx < 0) return [];
       const stop = stops[bIdx];
 
@@ -7418,7 +7551,7 @@
       };
 
       if (timeCtx.mode === 'now') {
-        const liveList = computeLiveGpsEstimatesForStop(route, dirIdx, stop, timeCtx.nowDate);
+        const liveList = computeLiveGpsEstimatesForStop(route, dirIdx, stop, timeCtx.nowDate, bIdx);
         for (const lv of liveList) {
           pushEntry(timeCtx.minsOfDay + lv.mins, true, lv.vehicleRef, '');
         }
@@ -7522,7 +7655,9 @@
             lg.dirIdx,
             lg.boardStop.id,
             lg.alightStop.id,
-            activeTimeCtx
+            activeTimeCtx,
+            typeof lg.boardStopIdx === 'number' ? lg.boardStopIdx : -1,
+            typeof lg.alightStopIdx === 'number' ? lg.alightStopIdx : -1
           );
           if (sched.length === 0) {
             missingRouteDetail = true;
@@ -8656,7 +8791,7 @@
                 <span class="px-2 py-0.5 rounded-md accent-bg text-[10px] font-extrabold shrink-0">${escapeHtml(t('p2p_step_badge').replace('{n}', stepNumber))}</span>
                 <span class="text-xs font-extrabold accent-text truncate">🚌 ${escapeHtml(t('p2p_step_take_bus').replace('{num}', lg.number))}</span>
               </div>
-              <button type="button" onclick="openRoute('${escapeHtml(lg.routeId)}', ${lg.dirIdx}, '${escapeHtml(lg.boardStop.id)}', true)"
+              <button type="button" onclick="openRoute('${escapeHtml(lg.routeId)}', ${lg.dirIdx}, '${escapeHtml(lg.boardStop.id)}', true, ${typeof lg.boardStopIdx === 'number' ? lg.boardStopIdx : -1})"
                       class="theme-muted-btn shrink-0 px-2.5 py-1 rounded-xl border text-[10px] font-bold accent-text active:scale-95 transition">
                 ${escapeHtml(t('p2p_view_full_line'))} ›
               </button>
