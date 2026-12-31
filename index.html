@@ -2640,10 +2640,48 @@
 
     async function prefetchSavedRoutes() {
       if (!state.bodsConnected || state.savedStops.length === 0) return;
+
+      // Self-heal bookmarks whose old secondary-operator routeId was unified into a joint-operator route
+      let migrated = false;
+      const staleItems = state.savedStops.filter(item =>
+        item && item.routeId && item.number && state.routeSummaryById.size > 0 && !state.routeSummaryById.has(item.routeId)
+      );
+      for (const item of staleItems) {
+        const cands = (state.routesByNumber.get(String(item.number).trim().toUpperCase()) || []).slice(0, 6);
+        for (const cand of cands) {
+          try {
+            const detail = state.routeDetailsCache[cand.id] || await fetchRouteDetail(cand.id);
+            if (!detail || !Array.isArray(detail.directions)) continue;
+            const foundDirIdx = detail.directions.findIndex(d =>
+              Array.isArray(d.stops) && d.stops.some(st => st.id === item.stopId)
+            );
+            if (foundDirIdx >= 0) {
+              const newKey = makeBookmarkKey(cand.id, foundDirIdx, item.stopId);
+              const dup = state.savedStops.some(other => other !== item && other.key === newKey);
+              if (!dup) {
+                item.routeId = cand.id;
+                item.dirIdx = foundDirIdx;
+                item.key = newKey;
+                item.operator = detail.operator || item.operator;
+                item.headsign = (detail.directions[foundDirIdx] && detail.directions[foundDirIdx].headsign) || item.headsign;
+                migrated = true;
+              }
+              break;
+            }
+          } catch {}
+        }
+      }
+      if (migrated) saveBookmarks();
+
       const missingIds = [...new Set(state.savedStops.map(s => s.routeId))]
         .filter(id => !state.routeDetailsCache[id] && !state.savedPrefetching[id]);
 
-      if (missingIds.length === 0) return;
+      if (missingIds.length === 0) {
+        if (migrated && !state.activeRouteId && state.activeTab === 'saved') {
+          renderPanel({ preserveScroll: true });
+        }
+        return;
+      }
 
       await Promise.all(missingIds.map(async (rid) => {
         state.savedPrefetching[rid] = true;

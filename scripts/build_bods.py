@@ -106,6 +106,41 @@ TXC_STOP_REF_RE = re.compile(
 TXC_OP_RE = re.compile(
     rb"<(?:[A-Za-z0-9_]+:)?(?:TradingName|OperatorShortName|OperatorNameOnLicence)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:TradingName|OperatorShortName|OperatorNameOnLicence)>"
 )
+TXC_DOW_TAG_RE = re.compile(
+    rb"<(?:[A-Za-z0-9_]+:)?(MondayToSunday|MondayToSaturday|MondayToFriday|Weekend|NotMonday|NotTuesday|NotWednesday|NotThursday|NotFriday|NotSaturday|NotSunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?:\s|/|>)")
+_TXC_DOW_BIT_MAP = {
+    b"Monday": 1 << 0,
+    b"Tuesday": 1 << 1,
+    b"Wednesday": 1 << 2,
+    b"Thursday": 1 << 3,
+    b"Friday": 1 << 4,
+    b"Saturday": 1 << 5,
+    b"Sunday": 1 << 6,
+    b"MondayToFriday": 0b0011111,
+    b"MondayToSaturday": 0b0111111,
+    b"MondayToSunday": 0b1111111,
+    b"Weekend": 0b1100000,
+    b"NotMonday": 0b1111110,
+    b"NotTuesday": 0b1111101,
+    b"NotWednesday": 0b1111011,
+    b"NotThursday": 0b1110111,
+    b"NotFriday": 0b1101111,
+    b"NotSaturday": 0b1011111,
+    b"NotSunday": 0b0111111,
+}
+
+
+def extract_txc_xml_dow_mask(xml_bytes):
+    """
+    Fast C-level byte scan computing the upper-bound 7-bit weekday mask across
+    the entire TransXChange XML. Fails open (0x7F) if no DaysOfWeek tags appear.
+    """
+    mask = 0
+    for tag in TXC_DOW_TAG_RE.findall(xml_bytes):
+        mask |= _TXC_DOW_BIT_MAP.get(tag, 0)
+        if mask == 0x7F:
+            return 0x7F
+    return mask if mask else 0x7F
 
 
 def log(msg):
@@ -276,7 +311,8 @@ def classify_fare_scheme(region, operator, all_coords):
 
 
 def operator_color(op_name):
-    n = (op_name or "").lower()
+    primary = str(op_name or "").split(" / ")[0]
+    n = primary.lower()
     if any(k in n for k in ["bee network", "go north west", "diamond bus north west", "tfgm"]):
         return "#FFCC00", "#111827"
     if "vision bus" in n:
@@ -1062,12 +1098,15 @@ def extract_p2p_schedule_stats(d_obj):
 
 def write_p2p_tiles(p2p_collector, stops_list, today_str):
     """
-    Partition collected main route directions into UK-wide geographic spatial tiles
+    Partition collected main & active-variant route directions into UK-wide geographic spatial tiles
     (_site/data/p2p/{tx}_{ty}.json) + grid_meta.json for fast client-side P2P routing.
     """
     t0 = time.monotonic()
     shutil.rmtree(P2P_DIR, ignore_errors=True)
     P2P_DIR.mkdir(parents=True, exist_ok=True)
+
+    if isinstance(p2p_collector, dict):
+        p2p_collector = [rec for recs in p2p_collector.values() for rec in recs]
 
     tile_routes = defaultdict(list)
     for rec in p2p_collector:
@@ -1270,6 +1309,7 @@ def write_route_artifacts(
 
     # Collect compact main directions + active special variants for UK-wide P2P spatial tiles
     if p2p_collector is not None and stop_id_to_idx is not None:
+        route_p2p = []
         for dir_idx, d_obj in enumerate(all_dirs):
             dm, first_m, last_m, hw = extract_p2p_schedule_stats(d_obj)
             if d_obj.get("isVariant") and dm == 0:
@@ -1281,7 +1321,7 @@ def write_route_artifacts(
                     pts.append(s_idx)
                     pts.append(int(st.get("offsetMins", 0)))
             if len(pts) >= 4:
-                p2p_collector.append((
+                route_p2p.append((
                     clean_id,
                     dir_idx,
                     number,
@@ -1296,6 +1336,10 @@ def write_route_artifacts(
                     hw,
                     tuple(pts),
                 ))
+        if isinstance(p2p_collector, dict):
+            p2p_collector[clean_id] = route_p2p
+        else:
+            p2p_collector.extend(route_p2p)
 
     out_head = main_dirs[0]["headsign"] if len(main_dirs) > 0 else all_dirs[0]["headsign"]
     in_head = main_dirs[1]["headsign"] if len(main_dirs) > 1 else ""
@@ -1392,6 +1436,21 @@ def _disambiguate_circular_headsigns(main_dirs):
             main_dirs[1]["headsign"] = f"{h1} (via {v1})"
 
 
+_OP_GENERIC_WORDS = frozenset({
+    "the", "and", "of", "co", "company", "uk", "group", "services", "service",
+    "bus", "buses", "coach", "coaches", "transport", "travel", "lines", "line",
+    "limited", "ltd", "plc", "trading", "as",
+})
+_OP_REGION_ONLY_WORDS = frozenset({
+    "north", "south", "east", "west", "central", "greater", "london",
+    "manchester", "midlands", "yorkshire", "scotland", "wales", "england",
+    "kent", "surrey", "sussex", "devon", "cornwall", "essex", "norfolk",
+    "suffolk", "lancashire", "cheshire", "merseyside", "cumbria", "dorset",
+    "hampshire", "somerset", "wiltshire", "berkshire", "oxfordshire", "city",
+    "county", "valley", "coast", "bay", "link", "network", "local", "metro",
+})
+
+
 def normalize_operator_key(op_name):
     """Canonical lowercase key for comparing UK bus operator names across BODS & TNDS."""
     s = re.sub(r"[^a-z0-9]+", " ", (op_name or "").lower()).strip()
@@ -1401,28 +1460,74 @@ def normalize_operator_key(op_name):
     return s
 
 
+def operators_same_company(key_a, key_b):
+    """
+    Return True when two normalized operator keys clearly refer to the same UK
+    bus operator across BODS vs TNDS (e.g. 'stagecoach' vs 'stagecoach south east',
+    'arriva' vs 'arriva kent surrey'), while keeping genuinely distinct joint
+    operators separate (e.g. 'go north west' vs 'diamond north west' vs 'vision').
+    """
+    if not key_a or not key_b:
+        return False
+    if key_a == key_b:
+        return True
+    toks_a = {w for w in key_a.split() if len(w) >= 2 and w not in _OP_GENERIC_WORDS}
+    toks_b = {w for w in key_b.split() if len(w) >= 2 and w not in _OP_GENERIC_WORDS}
+    if not toks_a or not toks_b:
+        return False
+    if toks_a == toks_b:
+        return True
+    shorter, longer = (toks_a, toks_b) if len(toks_a) <= len(toks_b) else (toks_b, toks_a)
+    if shorter.issubset(longer):
+        # Require at least one distinctive brand token (len >= 4, not a pure geographic word)
+        if any(len(w) >= 4 and w not in _OP_REGION_ONLY_WORDS for w in shorter):
+            return True
+    return False
+
+
+def operator_keys_overlap(keys_a, keys_b):
+    """Return True if any operator key in keys_a refers to the same company as any key in keys_b."""
+    if not keys_a or not keys_b:
+        return False
+    if not keys_a.isdisjoint(keys_b):
+        return True
+    for ka in keys_a:
+        for kb in keys_b:
+            if operators_same_company(ka, kb):
+                return True
+    return False
+
+
 def combine_operator_names(operators_with_weight):
     """
     Join distinct joint-operator names ordered by descending trip weight,
-    e.g. 'Go North West / Vision Bus'.
+    e.g. 'Go North West / Vision Bus', deduplicating same-company aliases
+    while preserving existing primary-operator precedence.
     """
-    by_key = {}
+    entries = []  # [[norm_key, display_name, weight], ...]
     for raw_name, weight in operators_with_weight:
-        for part in str(raw_name or "").split(" / "):
-            part = part.strip()
-            if not part or part.lower() == "uk bus":
+        parts = [p.strip() for p in str(raw_name or "").split(" / ") if p.strip()]
+        for p_idx, part in enumerate(parts):
+            if part.lower() == "uk bus":
                 continue
+            part_weight = weight if p_idx == 0 else max(1, weight // (2 ** p_idx))
             k = normalize_operator_key(part) or part.lower()
-            if k not in by_key:
-                by_key[k] = [part, weight]
+            matched = None
+            for ent in entries:
+                if operators_same_company(k, ent[0]):
+                    matched = ent
+                    break
+            if matched is None:
+                entries.append([k, part, part_weight])
             else:
-                by_key[k][1] += weight
-                if len(part) > len(by_key[k][0]):
-                    by_key[k][0] = part
-    if not by_key:
+                matched[2] += part_weight
+                if len(part) > len(matched[1]):
+                    matched[1] = part
+                    matched[0] = k
+    if not entries:
         return "UK Bus"
-    ordered = sorted(by_key.values(), key=lambda x: (-x[1], x[0]))
-    return " / ".join(x[0] for x in ordered[:4])
+    entries.sort(key=lambda x: (-x[2], x[1]))
+    return " / ".join(x[1] for x in entries[:4])
 
 
 def _pattern_direction_alignment(seq_b, seq_a, stops_list):
@@ -1856,10 +1961,10 @@ def merge_into_existing_route_artifact(
     summary["inV"] = sum(1 for v in var_dirs_now if v.get("dirId") == in_dir_id) if in_dir_id is not None else 0
 
     if p2p_collector is not None and stop_id_to_idx is not None:
-        p2p_collector[:] = [rec for rec in p2p_collector if rec[0] != clean_id]
         bg = entry["bg"]
         fg = entry["fg"]
         fare_scheme = entry["fare_scheme"]
+        route_p2p = []
         for dir_idx, d_obj in enumerate(existing_dirs):
             dm, first_m, last_m, hw = extract_p2p_schedule_stats(d_obj)
             if d_obj.get("isVariant") and dm == 0:
@@ -1871,7 +1976,7 @@ def merge_into_existing_route_artifact(
                     pts.append(s_idx)
                     pts.append(int(st.get("offsetMins", 0)))
             if len(pts) >= 4:
-                p2p_collector.append((
+                route_p2p.append((
                     clean_id,
                     dir_idx,
                     entry["number"],
@@ -1886,6 +1991,11 @@ def merge_into_existing_route_artifact(
                     hw,
                     tuple(pts),
                 ))
+        if isinstance(p2p_collector, dict):
+            p2p_collector[clean_id] = route_p2p
+        else:
+            p2p_collector[:] = [rec for rec in p2p_collector if rec[0] != clean_id]
+            p2p_collector.extend(route_p2p)
 
     return True
 
@@ -2261,6 +2371,7 @@ def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops, written_routes_by_line=N
             if ok_key:
                 xml_op_keys.add(ok_key)
 
+    xml_dow_mask = None
     threshold = max(2, int(len(stop_ids) * 0.25))
     for norm_ln in norm_lines:
         existing_stops = bods_line_stops.get(norm_ln)
@@ -2278,12 +2389,16 @@ def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops, written_routes_by_line=N
             # Never fast-skip against an earlier TNDS route (London/Scotland/Wales often split day/evening XMLs)
             if matched_entry.get("source") != "bods":
                 return True
-            # Fail-open if BODS route misses any weekday (e.g. Sunday-only TNDS operator)
-            if (matched_entry["dow_mask"] & 0x7F) != 0x7F:
+            # Fail-open if TNDS XML belongs to a genuinely different joint operator
+            if xml_op_keys and matched_entry["op_keys"] and not operator_keys_overlap(xml_op_keys, matched_entry["op_keys"]):
                 return True
-            # Fail-open if TNDS XML contains a different joint operator
-            if xml_op_keys and matched_entry["op_keys"] and xml_op_keys.isdisjoint(matched_entry["op_keys"]):
-                return True
+            # Fail-open ONLY if TNDS XML actually contains weekday tags missing from BODS
+            bods_dm = matched_entry["dow_mask"] & 0x7F
+            if bods_dm != 0x7F:
+                if xml_dow_mask is None:
+                    xml_dow_mask = extract_txc_xml_dow_mask(xml_bytes)
+                if (xml_dow_mask & ~bods_dm) != 0:
+                    return True
 
     return False
 
@@ -2382,22 +2497,25 @@ def parse_tnds_xml_bytes(
                         lat = lng = None
                 local_stop_info[atco] = (common, ind, lat, lng)
 
-    # 2. Operators
+    # 2. Operators (keep primary display name + all normalized aliases for accurate BODS matching)
     operators = {}
+    operator_keys_map = {}
     ops_root = _find_child(root, "Operators")
     if ops_root is not None:
         for op in ops_root:
             oid = op.attrib.get("id", "")
-            name = (
-                _child_text(op, "TradingName")
-                or _child_text(op, "OperatorShortName")
-                or _child_text(op, "OperatorNameOnLicence")
-                or "UK Bus"
-            )
+            tn = _child_text(op, "TradingName")
+            sn = _child_text(op, "OperatorShortName")
+            ln = _child_text(op, "OperatorNameOnLicence")
+            name = tn or sn or ln or "UK Bus"
+            keys = {normalize_operator_key(x) for x in (tn, sn, ln) if x}
+            keys.discard("")
             if oid:
                 operators[oid] = name
+                operator_keys_map[oid] = keys
             elif "default" not in operators:
                 operators["default"] = name
+                operator_keys_map["default"] = keys
 
     # 3. ServicedOrganisations (school working days & holidays)
     serviced_orgs = {}
@@ -2464,6 +2582,7 @@ def parse_tnds_xml_bytes(
 
         op_ref = _child_text(svc, "RegisteredOperatorRef")
         op_name = operators.get(op_ref) or operators.get("default") or "UK Bus"
+        op_keys = operator_keys_map.get(op_ref) or operator_keys_map.get("default") or set()
         svc_prof = parse_txc_operating_profile(_find_child(svc, "OperatingProfile"))
 
         lines_map = {}
@@ -2486,6 +2605,7 @@ def parse_tnds_xml_bytes(
         services[svc_code] = {
             "service_code": svc_code,
             "operator": op_name,
+            "op_keys": op_keys,
             "op_start": op_start,
             "op_end": op_end,
             "svc_prof": svc_prof,
@@ -2650,6 +2770,7 @@ def parse_tnds_xml_bytes(
                 "svc_code": svc_code,
                 "number": line_name,
                 "operator": svc["operator"],
+                "op_keys": set(svc.get("op_keys") or ()),
                 "by_dir": defaultdict(dict),
             }
 
@@ -2681,7 +2802,10 @@ def parse_tnds_xml_bytes(
         merge_target = None
         if written_routes_by_line is not None and norm_ln:
             entries = written_routes_by_line.get(norm_ln) or ()
-            tnds_op_key = normalize_operator_key(info["operator"])
+            tnds_op_keys = set(info.get("op_keys") or ())
+            k_disp = normalize_operator_key(info["operator"])
+            if k_disp:
+                tnds_op_keys.add(k_disp)
             tnds_dow_mask = 0
             for pmap in info["by_dir"].values():
                 for pd in pmap.values():
@@ -2704,7 +2828,7 @@ def parse_tnds_xml_bytes(
                     best_ent = ent
 
             if best_ent is not None:
-                is_diff_op = bool(tnds_op_key and best_ent["op_keys"] and tnds_op_key not in best_ent["op_keys"])
+                is_diff_op = bool(tnds_op_keys and best_ent["op_keys"] and not operator_keys_overlap(tnds_op_keys, best_ent["op_keys"]))
                 has_new_days = bool(tnds_dow_mask & ~best_ent["dow_mask"])
                 is_split_tnds = best_ent.get("source") == "tnds"
                 if not is_split_tnds and not is_diff_op and not has_new_days:
@@ -3067,13 +3191,13 @@ def merge_tnds_backfill(
 ):
     if not TNDS_USER or not TNDS_PASS:
         log("TNDS_USER / TNDS_PASS not configured; skipping TNDS backfill.")
-        return 0, 0, [], []
+        return 0, 0, 0, [], []
 
     bank_hol_tags_by_region = fetch_uk_bank_holidays(date_objs)
     target_regions = discover_tnds_region_files()
 
     if not target_regions:
-        return 0, 0, [], []
+        return 0, 0, 0, [], []
 
     tnds_written = 0
     tnds_variants = 0
@@ -3227,11 +3351,12 @@ def merge_tnds_backfill(
     log(
         f"TNDS summary: completed {len(completed_regions)}/{len(target_regions)} regions "
         f"({completed_regions}), failed/skipped: {failed_regions}, "
+        f"added +{tnds_written:,}, joint-merged +{tnds_joint_merged:,}, "
         f"final parallel stream limit: {limiter.current_limit}"
     )
 
     gc.collect()
-    return tnds_written, tnds_variants, completed_regions, failed_regions
+    return tnds_written, tnds_variants, tnds_joint_merged, completed_regions, failed_regions
 
 
 # ==============================================================================
@@ -3564,13 +3689,13 @@ def main():
         f"{len(routes_patterns):,} unified BODS routes ({time.monotonic() - t_jm:.1f}s)"
     )
 
-    # 8. Write BODS route JSONs + build BODS deduplication index & P2P collector
+    # 8. Write BODS route JSONs + build BODS deduplication index & O(1) P2P collector
     used_clean_ids = set()
     route_summaries = []
     prefix_index_records = []
     bods_line_stops = defaultdict(set)
     written_routes_by_line = defaultdict(list)
-    p2p_collector = []
+    p2p_collector = {}
 
     bods_written = 0
     bods_variants = 0
@@ -3626,7 +3751,7 @@ def main():
     )
 
     # 9. Merge missing GB routes (incl. Vision Bus 925, Scotland, Wales, London) from TNDS FTP
-    tnds_written, tnds_variants, tnds_done, tnds_failed = merge_tnds_backfill(
+    tnds_written, tnds_variants, tnds_joint_merged, tnds_done, tnds_failed = merge_tnds_backfill(
         t_all,
         today,
         today_str,
@@ -3667,7 +3792,9 @@ def main():
         "isoDatesByDow": iso_dates_by_dow,
         "feedScope": FEED_SCOPE,
         "bodsRoutes": bods_written,
+        "bodsJointMerged": bods_joint_merged,
         "tndsRoutes": tnds_written,
+        "tndsJointMerged": tnds_joint_merged,
         "tndsRegionsCompleted": tnds_done,
         "tndsRegionsFailed": tnds_failed,
         "totalRoutes": total_written,
@@ -3683,7 +3810,8 @@ def main():
 
     log(
         f"DONE in {time.monotonic() - t_all:.1f}s! Total {total_written:,} routes "
-        f"(BODS: {bods_written:,}, TNDS backfill: +{tnds_written:,} across {len(tnds_done)}/11 regions; "
+        f"(BODS: {bods_written:,} [joint-merged {bods_joint_merged:,}], "
+        f"TNDS backfill: +{tnds_written:,} [joint-merged +{tnds_joint_merged:,}] across {len(tnds_done)}/11 regions; "
         f"+{total_variants:,} special detour variants), {p2p_tiles_count:,} P2P spatial tiles, "
         f"{len(prefix_index_records):,} prefix records."
     )
