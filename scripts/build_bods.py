@@ -106,6 +106,9 @@ TXC_STOP_REF_RE = re.compile(
 TXC_OP_RE = re.compile(
     rb"<(?:[A-Za-z0-9_]+:)?(?:TradingName|OperatorShortName|OperatorNameOnLicence)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:TradingName|OperatorShortName|OperatorNameOnLicence)>"
 )
+TXC_NOC_RE = re.compile(
+    rb"<(?:[A-Za-z0-9_]+:)?(?:NationalOperatorCode|OperatorCode)[^>]*>([^<]+)</(?:[A-Za-z0-9_]+:)?(?:NationalOperatorCode|OperatorCode)>"
+)
 TXC_DOW_TAG_RE = re.compile(
     rb"<(?:[A-Za-z0-9_]+:)?(MondayToSunday|MondayToSaturday|MondayToFriday|Weekend|NotMonday|NotTuesday|NotWednesday|NotThursday|NotFriday|NotSaturday|NotSunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?:\s|/|>)")
 _TXC_DOW_BIT_MAP = {
@@ -1228,6 +1231,8 @@ def write_route_artifacts(
     stop_id_to_idx=None,
     p2p_collector=None,
     written_routes_by_line=None,
+    regular_dow_mask=0,
+    operator_nocs=None,
 ):
     """
     Write individual route JSON and register in route_summaries, prefix_index_records,
@@ -1375,6 +1380,8 @@ def write_route_artifacts(
     if written_routes_by_line is not None and norm_ln:
         op_keys = {normalize_operator_key(p) for p in str(operator or "").split(" / ") if p.strip()}
         op_keys.discard("")
+        noc_set = {str(c).strip().upper() for c in (operator_nocs or ()) if str(c).strip()}
+        reg_dm = (int(regular_dow_mask or 0) | route_dow_mask) & 0x7F
         written_routes_by_line[norm_ln].append({
             "clean_id": clean_id,
             "source": source_prefix,
@@ -1382,8 +1389,10 @@ def write_route_artifacts(
             "number": number,
             "operator": operator,
             "op_keys": op_keys,
+            "nocs": noc_set,
             "stops": route_stop_ids,
             "dow_mask": route_dow_mask & 0x7F,
+            "regular_dow_mask": reg_dm,
             "bg": bg,
             "fg": fg,
             "fare_scheme": fare_scheme,
@@ -1460,22 +1469,55 @@ def normalize_operator_key(op_name):
     return s
 
 
+_OP_PARENT_BRANDS = frozenset({
+    "stagecoach", "arriva", "first", "transdev", "trentbarton", "diamond",
+    "metroline", "metrobus", "lothian", "mcgills", "centrebus", "delaine",
+    "vectare", "chaserider", "redrose", "redeagle", "carousel", "konectbus",
+    "bluestar", "morebus", "lynx", "uno", "ensignbus", "pulhams", "kinchbus",
+    "eastyorkshire", "coastliner", "harrogate", "keighley", "rosso", "burnley",
+    "blackburn", "warrington", "preston", "reading", "oxford", "brighton",
+    "cardiff", "newport", "nationalexpress", "goahead",
+})
+
+
+def _extract_parent_brand(key, toks):
+    compact = key.replace(" ", "")
+    for b in _OP_PARENT_BRANDS:
+        if b in toks or compact.startswith(b):
+            return b
+    return ""
+
+
 def operators_same_company(key_a, key_b):
     """
     Return True when two normalized operator keys clearly refer to the same UK
     bus operator across BODS vs TNDS (e.g. 'stagecoach' vs 'stagecoach south east',
-    'arriva' vs 'arriva kent surrey'), while keeping genuinely distinct joint
-    operators separate (e.g. 'go north west' vs 'diamond north west' vs 'vision').
+    'first west yorkshire' vs 'first leeds', 'trentbarton' vs 'trent barton'),
+    while keeping genuinely distinct joint operators separate (e.g. 'go north west'
+    vs 'diamond north west' vs 'vision').
     """
     if not key_a or not key_b:
         return False
     if key_a == key_b:
+        return True
+    compact_a = key_a.replace(" ", "")
+    compact_b = key_b.replace(" ", "")
+    if compact_a == compact_b:
         return True
     toks_a = {w for w in key_a.split() if len(w) >= 2 and w not in _OP_GENERIC_WORDS}
     toks_b = {w for w in key_b.split() if len(w) >= 2 and w not in _OP_GENERIC_WORDS}
     if not toks_a or not toks_b:
         return False
     if toks_a == toks_b:
+        return True
+    # Space-stripped containment on distinctive single-brand names (e.g. 'trentbarton' vs 'trent barton')
+    shorter_c, longer_c = (compact_a, compact_b) if len(compact_a) <= len(compact_b) else (compact_b, compact_a)
+    if len(shorter_c) >= 6 and shorter_c in longer_c and shorter_c not in _OP_REGION_ONLY_WORDS:
+        return True
+    # Same major UK bus parent group operating the same line & corridor (e.g. First West Yorkshire == First Leeds)
+    brand_a = _extract_parent_brand(key_a, toks_a)
+    brand_b = _extract_parent_brand(key_b, toks_b)
+    if brand_a and brand_a == brand_b:
         return True
     shorter, longer = (toks_a, toks_b) if len(toks_a) <= len(toks_b) else (toks_b, toks_a)
     if shorter.issubset(longer):
@@ -1698,6 +1740,8 @@ def merge_joint_operator_bods_routes(routes_patterns, routes_meta, stops_list):
                     "primary_rid": rid,
                     "number": routes_meta[rid]["number"],
                     "ops": [(routes_meta[rid]["operator"], max(1, runs))],
+                    "nocs": set(routes_meta[rid].get("nocs") or ()),
+                    "regular_dow_mask": int(routes_meta[rid].get("regular_dow_mask") or 0),
                     "stops": set(s_set),
                     "dirs_map": d_copy,
                 })
@@ -1707,6 +1751,8 @@ def merge_joint_operator_bods_routes(routes_patterns, routes_meta, stops_list):
                 )
                 best_cl["stops"].update(s_set)
                 best_cl["ops"].append((routes_meta[rid]["operator"], max(1, runs)))
+                best_cl["nocs"].update(routes_meta[rid].get("nocs") or ())
+                best_cl["regular_dow_mask"] |= int(routes_meta[rid].get("regular_dow_mask") or 0)
                 merged_count += 1
 
         for cl in clusters:
@@ -1716,6 +1762,8 @@ def merge_joint_operator_bods_routes(routes_patterns, routes_meta, stops_list):
                 "route_id": prid,
                 "number": cl["number"],
                 "operator": combine_operator_names(cl["ops"]),
+                "nocs": cl["nocs"],
+                "regular_dow_mask": cl["regular_dow_mask"],
             }
 
     return merged_patterns, merged_meta, merged_count
@@ -1938,6 +1986,7 @@ def merge_into_existing_route_artifact(
             for ent in st.get("t") or ():
                 combined_mask |= ent[1]
     entry["dow_mask"] = combined_mask & 0x7F
+    entry["regular_dow_mask"] = (entry.get("regular_dow_mask", 0) | combined_mask) & 0x7F
     entry["operator"] = new_operator
     for p in new_operator.split(" / "):
         k = normalize_operator_key(p)
@@ -2365,11 +2414,16 @@ def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops, written_routes_by_line=N
         return True
 
     xml_op_keys = set()
+    xml_nocs = set()
     if written_routes_by_line is not None:
         for raw_op in TXC_OP_RE.findall(head):
             ok_key = normalize_operator_key(raw_op.decode("utf-8", "ignore"))
             if ok_key:
                 xml_op_keys.add(ok_key)
+        for raw_noc in TXC_NOC_RE.findall(head):
+            nc = raw_noc.decode("utf-8", "ignore").strip().upper()
+            if nc:
+                xml_nocs.add(nc)
 
     xml_dow_mask = None
     threshold = max(2, int(len(stop_ids) * 0.25))
@@ -2389,15 +2443,17 @@ def fast_prescreen_tnds_xml(xml_bytes, bods_line_stops, written_routes_by_line=N
             # Never fast-skip against an earlier TNDS route (London/Scotland/Wales often split day/evening XMLs)
             if matched_entry.get("source") != "bods":
                 return True
-            # Fail-open if TNDS XML belongs to a genuinely different joint operator
-            if xml_op_keys and matched_entry["op_keys"] and not operator_keys_overlap(xml_op_keys, matched_entry["op_keys"]):
+            # Check NOC code match first, then same-company operator name/brand match
+            ent_nocs = matched_entry.get("nocs") or ()
+            noc_matched = bool(xml_nocs and ent_nocs and not xml_nocs.isdisjoint(ent_nocs))
+            if not noc_matched and xml_op_keys and matched_entry["op_keys"] and not operator_keys_overlap(xml_op_keys, matched_entry["op_keys"]):
                 return True
-            # Fail-open ONLY if TNDS XML actually contains weekday tags missing from BODS
-            bods_dm = matched_entry["dow_mask"] & 0x7F
-            if bods_dm != 0x7F:
+            # Fail-open ONLY if TNDS XML contains weekday tags missing from BODS's regular (pre-Bank-Holiday) schedule
+            bods_reg_dm = (matched_entry.get("regular_dow_mask") or matched_entry["dow_mask"]) & 0x7F
+            if bods_reg_dm != 0x7F:
                 if xml_dow_mask is None:
                     xml_dow_mask = extract_txc_xml_dow_mask(xml_bytes)
-                if (xml_dow_mask & ~bods_dm) != 0:
+                if (xml_dow_mask & ~bods_reg_dm) != 0:
                     return True
 
     return False
@@ -2497,9 +2553,10 @@ def parse_tnds_xml_bytes(
                         lat = lng = None
                 local_stop_info[atco] = (common, ind, lat, lng)
 
-    # 2. Operators (keep primary display name + all normalized aliases for accurate BODS matching)
+    # 2. Operators (keep primary display name + normalized aliases + NOC codes for accurate BODS matching)
     operators = {}
     operator_keys_map = {}
+    operator_nocs_map = {}
     ops_root = _find_child(root, "Operators")
     if ops_root is not None:
         for op in ops_root:
@@ -2507,15 +2564,20 @@ def parse_tnds_xml_bytes(
             tn = _child_text(op, "TradingName")
             sn = _child_text(op, "OperatorShortName")
             ln = _child_text(op, "OperatorNameOnLicence")
+            noc = _child_text(op, "NationalOperatorCode")
+            ocode = _child_text(op, "OperatorCode")
             name = tn or sn or ln or "UK Bus"
             keys = {normalize_operator_key(x) for x in (tn, sn, ln) if x}
             keys.discard("")
+            nocs = {x.strip().upper() for x in (noc, ocode) if x and x.strip()}
             if oid:
                 operators[oid] = name
                 operator_keys_map[oid] = keys
+                operator_nocs_map[oid] = nocs
             elif "default" not in operators:
                 operators["default"] = name
                 operator_keys_map["default"] = keys
+                operator_nocs_map["default"] = nocs
 
     # 3. ServicedOrganisations (school working days & holidays)
     serviced_orgs = {}
@@ -2583,6 +2645,7 @@ def parse_tnds_xml_bytes(
         op_ref = _child_text(svc, "RegisteredOperatorRef")
         op_name = operators.get(op_ref) or operators.get("default") or "UK Bus"
         op_keys = operator_keys_map.get(op_ref) or operator_keys_map.get("default") or set()
+        op_nocs = operator_nocs_map.get(op_ref) or operator_nocs_map.get("default") or set()
         svc_prof = parse_txc_operating_profile(_find_child(svc, "OperatingProfile"))
 
         lines_map = {}
@@ -2606,6 +2669,7 @@ def parse_tnds_xml_bytes(
             "service_code": svc_code,
             "operator": op_name,
             "op_keys": op_keys,
+            "nocs": op_nocs,
             "op_start": op_start,
             "op_end": op_end,
             "svc_prof": svc_prof,
@@ -2771,6 +2835,7 @@ def parse_tnds_xml_bytes(
                 "number": line_name,
                 "operator": svc["operator"],
                 "op_keys": set(svc.get("op_keys") or ()),
+                "nocs": set(svc.get("nocs") or ()),
                 "by_dir": defaultdict(dict),
             }
 
@@ -2803,6 +2868,7 @@ def parse_tnds_xml_bytes(
         if written_routes_by_line is not None and norm_ln:
             entries = written_routes_by_line.get(norm_ln) or ()
             tnds_op_keys = set(info.get("op_keys") or ())
+            tnds_nocs = set(info.get("nocs") or ())
             k_disp = normalize_operator_key(info["operator"])
             if k_disp:
                 tnds_op_keys.add(k_disp)
@@ -2828,7 +2894,9 @@ def parse_tnds_xml_bytes(
                     best_ent = ent
 
             if best_ent is not None:
-                is_diff_op = bool(tnds_op_keys and best_ent["op_keys"] and not operator_keys_overlap(tnds_op_keys, best_ent["op_keys"]))
+                ent_nocs = best_ent.get("nocs") or ()
+                noc_matched = bool(tnds_nocs and ent_nocs and not tnds_nocs.isdisjoint(ent_nocs))
+                is_diff_op = bool(not noc_matched and tnds_op_keys and best_ent["op_keys"] and not operator_keys_overlap(tnds_op_keys, best_ent["op_keys"]))
                 has_new_days = bool(tnds_dow_mask & ~best_ent["dow_mask"])
                 is_split_tnds = best_ent.get("source") == "tnds"
                 if not is_split_tnds and not is_diff_op and not has_new_days:
@@ -3390,12 +3458,23 @@ def main():
     with zipfile.ZipFile(zip_path, "r") as zf:
         znames = set(zf.namelist())
 
-        # 1. Agencies
+        # 1. Agencies (names + NOC codes)
         agencies = {}
+        agency_nocs = {}
         if "agency.txt" in znames:
             with zf.open("agency.txt") as f:
                 for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
-                    agencies[row["agency_id"]] = (row.get("agency_name") or "UK Bus").strip()
+                    aid = (row.get("agency_id") or "").strip()
+                    if not aid:
+                        continue
+                    agencies[aid] = (row.get("agency_name") or "UK Bus").strip()
+                    noc_set = set()
+                    for col in ("agency_noc", "agency_id"):
+                        v = (row.get(col) or "").strip().upper()
+                        # UK NOC codes are typically 2-6 uppercase alphanumeric chars (e.g. SCEM, GNW, VBUS)
+                        if v and not v.isdigit() and 2 <= len(v) <= 8:
+                            noc_set.add(v)
+                    agency_nocs[aid] = noc_set
 
         # 2. Stops (enriched with authoritative DfT NaPTAN WGS84 coordinates & indicators)
         bods_naptan_matched = 0
@@ -3468,7 +3547,12 @@ def main():
         )
 
         # 3. 7-day active service bitmasks from calendar.txt + calendar_dates.txt
+        # Also track regular (pre-Bank-Holiday) weekday bitmasks so Bank Holiday / school-holiday
+        # weeks (e.g. New Year's Day) don't disable fast TNDS pre-screening across all of England.
         active_services = defaultdict(int)
+        regular_services = defaultdict(int)
+        reg_win_start = (today - datetime.timedelta(days=30)).strftime("%Y%m%d")
+        reg_win_end = (today + datetime.timedelta(days=30)).strftime("%Y%m%d")
         dow_cols = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
         if "calendar.txt" in znames:
             with zf.open("calendar.txt") as f:
@@ -3484,6 +3568,13 @@ def main():
                             mask |= bit
                     if mask:
                         active_services[svc_id] |= mask
+                    if e_date >= reg_win_start and s_date <= reg_win_end:
+                        reg_mask = 0
+                        for py_wd in range(7):
+                            if row.get(dow_cols[py_wd]) == "1":
+                                reg_mask |= (1 << py_wd)
+                        if reg_mask:
+                            regular_services[svc_id] |= reg_mask
 
         if "calendar_dates.txt" in znames:
             with zf.open("calendar_dates.txt") as f:
@@ -3496,6 +3587,7 @@ def main():
                     exc_type = (row.get("exception_type") or "").strip()
                     if exc_type == "1":
                         active_services[svc_id] |= bit
+                        regular_services[svc_id] |= bit
                     elif exc_type == "2":
                         if svc_id in active_services:
                             active_services[svc_id] &= ~bit
@@ -3509,10 +3601,13 @@ def main():
                 num = (row.get("route_short_name") or "").strip()
                 if not num:
                     continue
+                aid = (row.get("agency_id") or "").strip()
                 routes_meta[row["route_id"]] = {
                     "route_id": row["route_id"],
                     "number": num,
-                    "operator": agencies.get(row.get("agency_id", ""), "UK Bus"),
+                    "operator": agencies.get(aid, "UK Bus"),
+                    "nocs": set(agency_nocs.get(aid, ())),
+                    "regular_dow_mask": 0,
                 }
         log(f"Loaded {len(routes_meta):,} raw BODS routes")
 
@@ -3538,7 +3633,8 @@ def main():
                     if rlen <= max_req:
                         continue
                     rid = row[i_rid]
-                    if rid not in routes_meta:
+                    meta_r = routes_meta.get(rid)
+                    if meta_r is None:
                         continue
                     tid = row[i_tid]
                     if not tid:
@@ -3546,6 +3642,9 @@ def main():
                     d_id = 1 if (i_dir >= 0 and rlen > i_dir and row[i_dir].strip() == "1") else 0
                     svc_id = row[i_svc] if (i_svc >= 0 and rlen > i_svc) else ""
                     mask = active_services.get(svc_id, 0)
+                    reg_m = regular_services.get(svc_id, 0) | mask
+                    if reg_m:
+                        meta_r["regular_dow_mask"] |= reg_m
                     headsign = row[i_hs].strip() if (i_hs >= 0 and rlen > i_hs) else ""
                     shape_id = row[i_shape].strip() if (i_shape >= 0 and rlen > i_shape) else ""
                     pat_sig = shape_id or headsign.lower()
@@ -3556,6 +3655,7 @@ def main():
                         raw_trips.append((tid, rid, d_id, 0, headsign, pat_sig))
 
         del active_services
+        del regular_services
         inactive_patterns_kept = set()
         inactive_count_by_rd = defaultdict(int)
         for tid, rid, d_id, mask, headsign, pat_sig in raw_trips:
@@ -3737,6 +3837,8 @@ def main():
             stop_id_to_idx=stop_id_to_idx,
             p2p_collector=p2p_collector,
             written_routes_by_line=written_routes_by_line,
+            regular_dow_mask=meta.get("regular_dow_mask", 0),
+            operator_nocs=meta.get("nocs"),
         )
         if ok:
             bods_written += 1
