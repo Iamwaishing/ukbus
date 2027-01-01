@@ -699,6 +699,13 @@
     </div>
   </div>
 
+  <!-- Route Notices / Disruptions Popup Modal -->
+  <div id="notices-modal" class="hidden fixed inset-0 z-[1130] bg-slate-950/60 backdrop-blur-[3px] flex items-end sm:items-center justify-center sm:p-4" onclick="if(event.target===this) closeRouteNoticesModal()">
+    <div id="notices-sheet" class="tt-sheet-enter theme-card w-full sm:max-w-lg max-h-[82vh] rounded-t-[28px] sm:rounded-3xl border-t sm:border shadow-2xl flex flex-col overflow-hidden">
+      <!-- Rendered dynamically by renderRouteNoticesModal() -->
+    </div>
+  </div>
+
   <!-- ==================== APPLICATION LOGIC ==================== -->
   <script>
     /**
@@ -1186,6 +1193,42 @@
         variant_off_today: '今日停駛',
         variant_inactive_7d: '假期/非服務日',
         tt_jump_active_day: '查看最近服務日：{day}',
+        notices_btn: '通告',
+        notices_title: '路線通告',
+        notices_loading: '正在載入官方通告...',
+        notices_empty_title: '目前暫無官方通告',
+        notices_empty_desc: '呢條路線目前未有官方封路、改道或停站通告。',
+        notices_coverage_note: '資料來源：英國運輸部 BODS (SIRI-SX) 及倫敦 TfL；個別未上報之地方營運商通告可能未涵蓋。',
+        notices_error_title: '暫時未能讀取通告',
+        notices_worker_outdated: '請先將最新 worker.js 部署到 Cloudflare Worker，即可即時讀取英格蘭官方通告。',
+        notices_retry: '重試',
+        notices_refresh: '重新整理',
+        notices_active_badge: '生效中',
+        notices_upcoming_badge: '即將生效',
+        notices_severe_badge: '嚴重影響',
+        notices_advice_label: '乘客建議',
+        notices_affected_stops: '受影響車站',
+        notices_more_stops: '等 {n} 個站',
+        notices_official_link: '查看官方詳情',
+        notices_period_from: '生效期：自 {from} 起',
+        notices_period_range: '生效期：{from} – {to}',
+        notices_period_until: '生效至：{to}',
+        notices_count_summary: '共 {n} 則官方通告',
+        notices_source_bods: '來源：DfT BODS 官方通告',
+        notices_source_tfl: '來源：TfL 倫敦交通局',
+        notice_reason_roadworks: '道路工程',
+        notice_reason_roadClosed: '封路',
+        notice_reason_routeDiversion: '改道',
+        notice_reason_maintenanceWork: '維護工程',
+        notice_reason_constructionWork: '建築工程',
+        notice_reason_specialEvent: '特別活動',
+        notice_reason_incident: '突發事故',
+        notice_reason_accident: '交通意外',
+        notice_reason_congestion: '交通擠塞',
+        notice_reason_plannedWork: '計劃工程',
+        notice_reason_specialService: '特別服務',
+        notice_reason_information: '服務資訊',
+        notice_reason_general: '服務通告',
         next_first_bus: '頭班車',
         nearby_live_title: '附近實時巴士',
         nearby_live_gps_sub: '只顯示你附近 5km 內實時 GPS 巴士（每條線去／返各顯示最近一班）',
@@ -1509,6 +1552,42 @@
         variant_off_today: 'Off today',
         variant_inactive_7d: 'Not running',
         tt_jump_active_day: 'View next service day: {day}',
+        notices_btn: 'Notices',
+        notices_title: 'Route Notices',
+        notices_loading: 'Loading official notices...',
+        notices_empty_title: 'No Active Official Notices',
+        notices_empty_desc: 'No official diversions, roadworks or stop closures reported for this route.',
+        notices_coverage_note: 'Source: DfT BODS (SIRI-SX) & TfL. Ad-hoc notices from non-reporting local operators may not appear.',
+        notices_error_title: 'Unable to load notices',
+        notices_worker_outdated: 'Please deploy the latest worker.js to Cloudflare Worker to enable England official notices.',
+        notices_retry: 'Retry',
+        notices_refresh: 'Refresh',
+        notices_active_badge: 'Active',
+        notices_upcoming_badge: 'Upcoming',
+        notices_severe_badge: 'Severe',
+        notices_advice_label: 'Passenger Advice',
+        notices_affected_stops: 'Affected Stops',
+        notices_more_stops: '+{n} more',
+        notices_official_link: 'Official details',
+        notices_period_from: 'Effective from {from}',
+        notices_period_range: 'Valid: {from} – {to}',
+        notices_period_until: 'Until {to}',
+        notices_count_summary: '{n} official notice(s)',
+        notices_source_bods: 'Source: DfT BODS SIRI-SX',
+        notices_source_tfl: 'Source: TfL Official',
+        notice_reason_roadworks: 'Roadworks',
+        notice_reason_roadClosed: 'Road Closed',
+        notice_reason_routeDiversion: 'Diversion',
+        notice_reason_maintenanceWork: 'Maintenance',
+        notice_reason_constructionWork: 'Construction',
+        notice_reason_specialEvent: 'Special Event',
+        notice_reason_incident: 'Incident',
+        notice_reason_accident: 'Accident',
+        notice_reason_congestion: 'Congestion',
+        notice_reason_plannedWork: 'Planned Works',
+        notice_reason_specialService: 'Special Service',
+        notice_reason_information: 'Information',
+        notice_reason_general: 'Service Alert',
         next_first_bus: 'First bus',
         nearby_live_title: 'Nearby Live Buses',
         nearby_live_gps_sub: 'Active live GPS buses within 5km (closest bus per direction)',
@@ -2133,6 +2212,7 @@
       availableRegions: ['all'],
 
       liveVehiclesByRoute: {},
+      routeNoticesByRoute: {},
       nearbyLiveVehicles: [],
       nearbyLiveLoading: false,
       nearbyLiveFetchedAt: 0,
@@ -2149,6 +2229,10 @@
         stopId: null,
         stopIdx: -1,
         dayOffset: 0
+      },
+      noticesModal: {
+        open: false,
+        routeId: null
       },
       p2p: {
         origin: null,
@@ -2930,6 +3014,464 @@
           renderPanel({ preserveScroll: true });
         }
       }
+    }
+
+    const UK_NOTICE_DATE_FMT = createUkFormatter({
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    const UK_NOTICE_DATE_YEAR_FMT = createUkFormatter({
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+
+    function isLondonBusRoute(route) {
+      if (!route) return false;
+      if (route.region === 'london' || route.fareScheme === 'tfl') return true;
+      const summary = state.routeSummaryById.get(route.id);
+      if (summary && (summary.region === 'london' || summary.fareScheme === 'tfl')) return true;
+      const dirs = route.directions || [];
+      for (const d of dirs) {
+        const stops = d.stops || [];
+        for (const s of stops) {
+          if (s && typeof s.id === 'string' && s.id.startsWith('4900')) return true;
+        }
+      }
+      return false;
+    }
+
+    function collectRouteStopIds(route) {
+      const ids = [];
+      const seen = new Set();
+      (route && route.directions || []).forEach(d => {
+        (d.stops || []).forEach(s => {
+          if (s && s.id && !seen.has(s.id)) {
+            seen.add(s.id);
+            ids.push(s.id);
+          }
+        });
+      });
+      return ids;
+    }
+
+    function parseTflLineStatusNotices(data, routeNumber) {
+      if (!Array.isArray(data)) return [];
+      const nowMs = Date.now();
+      const notices = [];
+      const seen = new Set();
+
+      for (const lineObj of data) {
+        const statuses = Array.isArray(lineObj && lineObj.lineStatuses) ? lineObj.lineStatuses : [];
+        for (const st of statuses) {
+          if (!st || st.statusSeverity === 10) continue; // 10 = Good Service
+          const dis = st.disruption || {};
+          const rawDesc = String(st.reason || dis.description || dis.additionalInfo || '').trim();
+          const sevDesc = String(st.statusSeverityDescription || '').trim();
+          if (!rawDesc && !sevDesc) continue;
+
+          const dedupKey = (rawDesc || sevDesc).toLowerCase().replace(/\s+/g, ' ').slice(0, 180);
+          if (seen.has(dedupKey)) continue;
+          seen.add(dedupKey);
+
+          let summary = sevDesc || t('notice_reason_general');
+          const colonIdx = rawDesc.indexOf(':');
+          if (colonIdx > 4 && colonIdx <= 85) {
+            summary = rawDesc.slice(0, colonIdx).trim();
+          }
+
+          let validFrom = '';
+          let validTo = '';
+          const vps = Array.isArray(st.validityPeriods) ? st.validityPeriods : [];
+          for (const vp of vps) {
+            if (vp && vp.fromDate && !String(vp.fromDate).startsWith('0001-') && !validFrom) {
+              validFrom = vp.fromDate;
+            }
+            if (vp && vp.toDate && !String(vp.toDate).startsWith('0001-')) {
+              validTo = vp.toDate;
+            }
+          }
+          const fromMs = validFrom ? Date.parse(validFrom) : NaN;
+          const isUpcoming = !Number.isNaN(fromMs) && fromMs > nowMs;
+
+          const cat = String(dis.category || '').toLowerCase();
+          let reason = 'specialService';
+          if (cat.includes('planned')) reason = 'plannedWork';
+          else if (cat.includes('closure')) reason = 'roadClosed';
+          else if (cat.includes('info')) reason = 'information';
+          else if (cat.includes('real') || cat.includes('incident')) reason = 'incident';
+
+          let severity = 'normal';
+          if (typeof st.statusSeverity === 'number') {
+            if (st.statusSeverity <= 5 || st.statusSeverity === 20) severity = 'severe';
+            else if (st.statusSeverity >= 9) severity = 'slight';
+          }
+
+          const affectedStopNames = Array.isArray(dis.affectedStops)
+            ? dis.affectedStops.map(s => s && (s.commonName || s.name)).filter(Boolean).slice(0, 10)
+            : [];
+
+          notices.push({
+            id: `tfl-${routeNumber}-${notices.length}`,
+            summary,
+            description: rawDesc || sevDesc,
+            advice: '',
+            reason,
+            severity,
+            planned: cat.includes('planned'),
+            isUpcoming,
+            validFrom,
+            validTo,
+            updatedAt: (lineObj && lineObj.modified) || '',
+            sourceLabel: 'TfL',
+            affectedStopNames,
+            matchedStopCount: affectedStopNames.length,
+            infoLinks: [`https://tfl.gov.uk/bus/route/${encodeURIComponent(String(routeNumber || '').toLowerCase())}/`]
+          });
+        }
+      }
+      return notices;
+    }
+
+    async function fetchNoticesForRoute(route, force = false, timeoutMs = 10000) {
+      if (!route) return;
+      const existing = state.routeNoticesByRoute[route.id];
+      if (!force && existing && !existing.loading && !existing.error && (Date.now() - existing.fetchedAt) < 180000) {
+        return;
+      }
+
+      const isLondon = isLondonBusRoute(route);
+      state.routeNoticesByRoute[route.id] = {
+        fetchedAt: existing ? existing.fetchedAt : 0,
+        loading: true,
+        error: false,
+        workerOutdated: false,
+        source: isLondon ? 'tfl' : 'bods',
+        notices: existing ? existing.notices : []
+      };
+
+      if (state.noticesModal.open && state.noticesModal.routeId === route.id) {
+        renderRouteNoticesModal();
+      }
+
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        let notices = [];
+
+        if (isLondon) {
+          const lineSlug = encodeURIComponent(String(route.number || '').trim());
+          const res = await fetch(`https://api.tfl.gov.uk/Line/${lineSlug}/Status?detail=true`, {
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (res.status === 404) {
+            notices = [];
+          } else if (!res.ok) {
+            throw new Error(`TfL HTTP ${res.status}`);
+          } else {
+            const data = await res.json();
+            notices = parseTflLineStatusNotices(data, route.number);
+          }
+        } else {
+          if (!BODS_CONFIG.liveWorkerUrl) {
+            clearTimeout(timer);
+            throw new Error('Missing liveWorkerUrl');
+          }
+          const bbox = getRouteBoundingBox(route);
+          const stops = collectRouteStopIds(route);
+          const endpoint = `${BODS_CONFIG.liveWorkerUrl.replace(/\/+$/, '')}/disruptions${force ? '?refresh=1' : ''}`;
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              line: route.number,
+              bbox: bbox || '',
+              operator: route.operator || '',
+              stops
+            }),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !Array.isArray(data.notices)) {
+            const outdated = res.status === 400 && String(data && data.error || '').includes('bbox and/or line');
+            state.routeNoticesByRoute[route.id] = {
+              fetchedAt: Date.now(),
+              loading: false,
+              error: true,
+              workerOutdated: outdated,
+              source: 'bods',
+              notices: existing ? existing.notices : []
+            };
+            if (state.activeRouteId === route.id) renderPanel({ preserveScroll: true });
+            if (state.noticesModal.open && state.noticesModal.routeId === route.id) renderRouteNoticesModal();
+            return;
+          }
+          notices = data.notices;
+        }
+
+        state.routeNoticesByRoute[route.id] = {
+          fetchedAt: Date.now(),
+          loading: false,
+          error: false,
+          workerOutdated: false,
+          source: isLondon ? 'tfl' : 'bods',
+          notices
+        };
+      } catch (err) {
+        console.warn('Route notices fetch skipped:', err.message);
+        state.routeNoticesByRoute[route.id] = {
+          fetchedAt: Date.now(),
+          loading: false,
+          error: true,
+          workerOutdated: false,
+          source: isLondon ? 'tfl' : 'bods',
+          notices: existing ? existing.notices : []
+        };
+      }
+
+      if (state.activeRouteId === route.id) {
+        renderPanel({ preserveScroll: true });
+      }
+      if (state.noticesModal.open && state.noticesModal.routeId === route.id) {
+        renderRouteNoticesModal();
+      }
+    }
+
+    function formatNoticeUkDateTime(isoStr) {
+      if (!isoStr) return '';
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return '';
+      const now = new Date();
+      const diffDays = Math.abs(d.getTime() - now.getTime()) / (24 * 60 * 60 * 1000);
+      if (diffDays > 180 && UK_NOTICE_DATE_YEAR_FMT) {
+        return UK_NOTICE_DATE_YEAR_FMT.format(d);
+      }
+      if (UK_NOTICE_DATE_FMT) {
+        return UK_NOTICE_DATE_FMT.format(d).replace(',', '');
+      }
+      return isoStr.slice(0, 16).replace('T', ' ');
+    }
+
+    function translateNoticeReason(reason) {
+      const r = String(reason || '').toLowerCase();
+      if (r.includes('roadclosed') || r.includes('closure')) return t('notice_reason_roadClosed');
+      if (r.includes('diversion')) return t('notice_reason_routeDiversion');
+      if (r.includes('roadwork')) return t('notice_reason_roadworks');
+      if (r.includes('maintenance') || r.includes('repair')) return t('notice_reason_maintenanceWork');
+      if (r.includes('construction') || r.includes('engineering')) return t('notice_reason_constructionWork');
+      if (r.includes('planned')) return t('notice_reason_plannedWork');
+      if (r.includes('event')) return t('notice_reason_specialEvent');
+      if (r.includes('accident')) return t('notice_reason_accident');
+      if (r.includes('congestion')) return t('notice_reason_congestion');
+      if (r.includes('incident') || r.includes('emergency')) return t('notice_reason_incident');
+      if (r.includes('specialservice')) return t('notice_reason_specialService');
+      if (r.includes('info')) return t('notice_reason_information');
+      return t('notice_reason_general');
+    }
+
+    function openRouteNoticesModal(event) {
+      if (event) event.stopPropagation();
+      const route = getRouteById(state.activeRouteId);
+      if (!route) return;
+      state.noticesModal = {
+        open: true,
+        routeId: route.id
+      };
+      const modalEl = document.getElementById('notices-modal');
+      if (modalEl) modalEl.classList.remove('hidden');
+      const existing = state.routeNoticesByRoute[route.id];
+      if (!existing || existing.error) {
+        fetchNoticesForRoute(route, true);
+      }
+      renderRouteNoticesModal();
+    }
+
+    function closeRouteNoticesModal() {
+      state.noticesModal.open = false;
+      const modalEl = document.getElementById('notices-modal');
+      if (modalEl) modalEl.classList.add('hidden');
+    }
+
+    function refreshRouteNoticesModal() {
+      const route = getRouteById(state.noticesModal.routeId || state.activeRouteId);
+      if (!route) return;
+      fetchNoticesForRoute(route, true);
+    }
+
+    function renderRouteNoticesModal() {
+      const sheetEl = document.getElementById('notices-sheet');
+      if (!sheetEl || !state.noticesModal.open) return;
+
+      const route = getRouteById(state.noticesModal.routeId || state.activeRouteId);
+      if (!route) {
+        closeRouteNoticesModal();
+        return;
+      }
+
+      const ns = state.routeNoticesByRoute[route.id] || {
+        loading: true,
+        error: false,
+        workerOutdated: false,
+        source: isLondonBusRoute(route) ? 'tfl' : 'bods',
+        notices: []
+      };
+      const notices = Array.isArray(ns.notices) ? ns.notices : [];
+      const sourceText = ns.source === 'tfl' ? t('notices_source_tfl') : t('notices_source_bods');
+
+      let bodyHtml = '';
+      if (ns.loading && notices.length === 0) {
+        bodyHtml = `
+          <div class="py-14 flex flex-col items-center justify-center text-center gap-3">
+            <div class="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin accent-border-strong"></div>
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('notices_loading'))}</div>
+          </div>`;
+      } else if (ns.error && notices.length === 0) {
+        bodyHtml = `
+          <div class="py-10 px-4 text-center space-y-2.5">
+            <div class="text-3xl">⚠️</div>
+            <div class="text-sm font-extrabold text-slate-800 dark:text-slate-100">${escapeHtml(t('notices_error_title'))}</div>
+            ${ns.workerOutdated
+              ? `<p class="text-xs text-amber-600 dark:text-amber-300 leading-relaxed max-w-sm mx-auto">${escapeHtml(t('notices_worker_outdated'))}</p>`
+              : ''}
+            <button type="button" onclick="refreshRouteNoticesModal()"
+                    class="accent-bg mt-1 px-4 py-2 rounded-xl text-xs font-bold shadow-sm active:scale-95 transition">
+              ↻ ${escapeHtml(t('notices_retry'))}
+            </button>
+          </div>`;
+      } else if (notices.length === 0) {
+        bodyHtml = `
+          <div class="py-12 px-4 text-center space-y-2">
+            <div class="w-12 h-12 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-2xl font-bold">✓</div>
+            <div class="text-sm font-extrabold text-slate-800 dark:text-slate-100">${escapeHtml(t('notices_empty_title'))}</div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">${escapeHtml(t('notices_empty_desc'))}</p>
+          </div>`;
+      } else {
+        bodyHtml = `
+          <div class="space-y-3 py-1">
+            ${notices.map(n => {
+              const sev = String(n.severity || '').toLowerCase();
+              const isSevere = sev === 'severe' || sev === 'verysevere';
+              const statusBadge = n.isUpcoming
+                ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-extrabold">${escapeHtml(t('notices_upcoming_badge'))}</span>`
+                : `<span class="px-2 py-0.5 rounded-md ${isSevere ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'} text-[10px] font-extrabold">${escapeHtml(t('notices_active_badge'))}</span>`;
+              const severeBadge = isSevere
+                ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[10px] font-extrabold">${escapeHtml(t('notices_severe_badge'))}</span>`
+                : '';
+              const reasonLabel = translateNoticeReason(n.reason);
+
+              const fromFmt = formatNoticeUkDateTime(n.validFrom);
+              const toFmt = formatNoticeUkDateTime(n.validTo);
+              let periodText = '';
+              if (fromFmt && toFmt) {
+                periodText = t('notices_period_range').replace('{from}', fromFmt).replace('{to}', toFmt);
+              } else if (fromFmt) {
+                periodText = t('notices_period_from').replace('{from}', fromFmt);
+              } else if (toFmt) {
+                periodText = t('notices_period_until').replace('{to}', toFmt);
+              }
+
+              const stopNames = Array.isArray(n.affectedStopNames) ? n.affectedStopNames : [];
+              const shownStops = stopNames.slice(0, 6);
+              const extraStopCount = Math.max(0, stopNames.length - shownStops.length);
+              const stopsHtml = shownStops.length > 0 ? `
+                <div class="pt-2 border-t theme-border">
+                  <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">${escapeHtml(t('notices_affected_stops'))}</div>
+                  <div class="flex flex-wrap gap-1">
+                    ${shownStops.map(sn => `<span class="px-2 py-0.5 rounded-md theme-muted text-[10px] font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(sn)}</span>`).join('')}
+                    ${extraStopCount > 0 ? `<span class="px-2 py-0.5 rounded-md theme-muted text-[10px] font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('notices_more_stops').replace('{n}', String(extraStopCount)))}</span>` : ''}
+                  </div>
+                </div>` : '';
+
+              const adviceHtml = n.advice ? `
+                <div class="rounded-xl p-2.5 accent-soft-bg border accent-border text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line break-words">
+                  <div class="text-[10px] font-extrabold accent-text mb-0.5">💡 ${escapeHtml(t('notices_advice_label'))}</div>
+                  ${escapeHtml(n.advice)}
+                </div>` : '';
+
+              const safeLink = (Array.isArray(n.infoLinks) ? n.infoLinks : []).find(u => /^https?:\/\//i.test(String(u || '')));
+
+              return `
+                <article class="theme-card rounded-2xl border p-3.5 space-y-2 ${isSevere ? 'border-rose-500/45' : 'border-amber-500/35'}">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    ${statusBadge}
+                    <span class="px-2 py-0.5 rounded-md theme-muted text-[10px] font-bold text-slate-600 dark:text-slate-300">${escapeHtml(reasonLabel)}</span>
+                    ${severeBadge}
+                  </div>
+                  <h3 class="text-sm font-extrabold text-slate-900 dark:text-white leading-snug break-words">${escapeHtml(n.summary)}</h3>
+                  ${periodText ? `<div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">🕒 ${escapeHtml(periodText)} (UK)</div>` : ''}
+                  ${n.description ? `<p class="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words">${escapeHtml(n.description)}</p>` : ''}
+                  ${adviceHtml}
+                  ${stopsHtml}
+                  <div class="pt-1.5 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                    <span class="truncate">${escapeHtml(n.sourceLabel || sourceText)}</span>
+                    ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="accent-text font-bold hover:underline shrink-0">${escapeHtml(t('notices_official_link'))} ↗</a>` : ''}
+                  </div>
+                </article>`;
+            }).join('')}
+          </div>`;
+      }
+
+      sheetEl.innerHTML = `
+        <!-- Drag Pill -->
+        <div class="w-full pt-2.5 pb-1 flex justify-center shrink-0">
+          <div class="w-10 h-1 rounded-full bg-slate-400/50 dark:bg-slate-500/60"></div>
+        </div>
+
+        <!-- Modal Header -->
+        <div class="px-4 pt-1 pb-3 border-b theme-border shrink-0">
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="shrink-0 min-w-[48px] h-10 px-2 rounded-xl flex items-center justify-center font-extrabold text-sm shadow-sm"
+                   style="background:${escapeHtml(route.color)};color:${escapeHtml(route.textColor)};">
+                ${escapeHtml(route.number)}
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <h2 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t('notices_title'))}</h2>
+                  ${notices.length > 0 ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold tabular-nums">${notices.length}</span>` : ''}
+                </div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  ${escapeHtml(route.operator)} · ${escapeHtml(sourceText)}
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="refreshRouteNoticesModal()"
+                      class="theme-muted-btn w-8 h-8 rounded-full border accent-text flex items-center justify-center text-sm font-bold active:scale-90 transition ${ns.loading ? 'animate-spin' : ''}"
+                      aria-label="${escapeHtml(t('notices_refresh'))}">
+                ↻
+              </button>
+              <button type="button" onclick="closeRouteNoticesModal()"
+                      class="theme-muted-btn w-8 h-8 rounded-full border text-slate-600 dark:text-slate-300 flex items-center justify-center text-sm font-bold active:scale-90 transition"
+                      aria-label="Close">
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Summary Strip -->
+        ${notices.length > 0 ? `
+          <div class="theme-muted px-4 py-1.5 border-b theme-border flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 shrink-0">
+            <span class="font-bold">${escapeHtml(t('notices_count_summary').replace('{n}', String(notices.length)))}</span>
+            ${ns.loading ? `<span class="text-[10px] opacity-75">${escapeHtml(t('notices_loading'))}</span>` : ''}
+          </div>` : ''}
+
+        <!-- Notices Body -->
+        <div data-scroll-area class="flex-1 overflow-y-auto px-4 py-3">
+          ${bodyHtml}
+        </div>
+
+        <!-- Footnote -->
+        <div class="theme-muted px-4 py-2.5 border-t theme-border text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed shrink-0" style="padding-bottom: max(var(--sab), 10px);">
+          ${escapeHtml(t('notices_coverage_note'))}
+        </div>`;
     }
 
     function startRouteLivePolling(route) {
@@ -4776,6 +5318,7 @@
       }, 60);
 
       startRouteLivePolling(route);
+      fetchNoticesForRoute(route, false);
     }
 
     async function openNearbyVehicle(index) {
@@ -4840,6 +5383,7 @@
       }
       stopRouteLivePolling();
       closeStopTimetableModal();
+      closeRouteNoticesModal();
       state.activeRouteId = null;
       state.loadingRouteId = null;
       state.routeLoadError = false;
@@ -4856,6 +5400,7 @@
       const route = getRouteById(state.activeRouteId);
       if (route) {
         fetchLiveBusesForRoute(route, true);
+        fetchNoticesForRoute(route, true);
       }
       renderPanel({ preserveScroll: true });
       showToast(t('refresh_eta'));
@@ -5129,6 +5674,7 @@
       updateChromeUI();
       renderPanel({ preserveScroll: true });
       if (state.timetableModal.open) renderStopTimetableModal(false);
+      if (state.noticesModal.open) renderRouteNoticesModal();
       if (state.activeRouteId) {
         const route = getRouteById(state.activeRouteId);
         if (route) updateMapStatusPill(route.directions[state.directionIdx]);
@@ -5967,6 +6513,34 @@
         livePillHtml = `<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">${escapeHtml(t('live_buses_none'))}</span>`;
       }
 
+      const noticeState = state.routeNoticesByRoute[route.id];
+      const noticeList = (noticeState && Array.isArray(noticeState.notices)) ? noticeState.notices : [];
+      const noticeCount = noticeList.length;
+      const noticeLoading = Boolean(noticeState && noticeState.loading && noticeCount === 0);
+      const hasSevereNotice = noticeList.some(n => {
+        const sv = String(n && n.severity || '').toLowerCase();
+        return sv === 'severe' || sv === 'verysevere';
+      });
+      const noticeBtnTone = noticeCount > 0
+        ? (hasSevereNotice
+            ? 'bg-rose-500/15 border-rose-500/45 text-rose-700 dark:text-rose-300'
+            : 'bg-amber-500/15 border-amber-500/45 text-amber-700 dark:text-amber-300')
+        : 'theme-muted-btn text-slate-600 dark:text-slate-300';
+      const noticeBadgeTone = hasSevereNotice
+        ? 'bg-rose-500 text-white'
+        : 'bg-amber-500 text-slate-950';
+      const noticeBtnHtml = `
+        <button type="button" onclick="openRouteNoticesModal(event)"
+                class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold active:scale-95 transition ${noticeBtnTone}">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 010 3.46"/>
+          </svg>
+          <span>${escapeHtml(t('notices_btn'))}</span>
+          ${noticeCount > 0
+            ? `<span class="px-1.5 py-0 rounded-full text-[10px] font-extrabold leading-4 tabular-nums ${noticeBadgeTone}">${noticeCount}</span>`
+            : (noticeLoading ? '<span class="w-2.5 h-2.5 rounded-full border border-current border-t-transparent animate-spin opacity-70"></span>' : '')}
+        </button>`;
+
       const stopsList = dir.stops || [];
       const { bIdx, aIdx, hasJourney } = getActiveJourneyContext(dir);
       const bOffset = bIdx >= 0 ? (stopsList[bIdx].offsetMins || 0) : 0;
@@ -6145,7 +6719,8 @@
             ${variantSwitcherHtml}
 
             <div class="flex items-center justify-between gap-2 pt-0.5">
-              ${livePillHtml}
+              <div class="min-w-0 truncate">${livePillHtml}</div>
+              ${noticeBtnHtml}
               <button type="button" onclick="refreshActiveRouteLive()" class="accent-text text-[11px] font-bold hover:underline shrink-0">
                 ↻ ${escapeHtml(t('refresh_eta'))}
               </button>
@@ -9144,6 +9719,7 @@
       const isPtrAllowedNow = () => {
         if (ptr.refreshing || swipeState.dragging || swipeState.openKey) return false;
         if (state.timetableModal && state.timetableModal.open) return false;
+        if (state.noticesModal && state.noticesModal.open) return false;
         const pwaModal = document.getElementById('pwa-modal');
         if (pwaModal && !pwaModal.classList.contains('hidden')) return false;
         if (state.p2p && (state.p2p.activeInputField || state.p2p.editingSettingSlot)) return false;
@@ -9364,6 +9940,7 @@
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
         if (state.timetableModal.open) closeStopTimetableModal();
+        if (state.noticesModal.open) closeRouteNoticesModal();
         if (state.p2p.activeInputField) closeP2pInlineDropdown();
         if (state.p2p.editingSettingSlot) cancelEditP2pSettingSlot();
       });
